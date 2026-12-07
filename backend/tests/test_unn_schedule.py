@@ -10,12 +10,25 @@ from test_api import GEO, PREFIX, headers, login
 
 from attendance.config import MOSCOW
 from attendance.manage import DEMO_GROUP
-from attendance.unn_source import Lesson, SourceError, monday, parse_week
+from attendance.unn_source import Lesson, SourceError, UnnSchedule, monday, parse_week
 from attendance.unn_sync import bind_group, bound_groups, building_key, reconcile, sync
 
 OFFICIAL_ID = 281474976700010
 CODE = "ТЕСТ-01"
 PROVIDER_WEEK = date(2026, 11, 16)
+
+
+def test_university_teacher_catalog_excludes_vacancy(monkeypatch):
+    source = UnnSchedule()
+    html = """
+        <select id="lector">
+            <option value="" selected>Выберите преподавателя</option>
+            <option value="-1">!Вакансия</option>
+            <option value="25270">Абаева Ольга Петровна</option>
+        </select>
+    """
+    monkeypatch.setattr(source, "post", lambda *_: html)
+    assert source.catalog("teacher", PROVIDER_WEEK) == {25270: "Абаева Ольга Петровна"}
 
 
 def test_university_parser_reads_json_and_moscow_times():
@@ -35,7 +48,7 @@ def test_university_parser_reads_json_and_moscow_times():
     for malformed in (html.replace("2026-11-16", "2026-11-23"), html.replace("5146", "0"), "<html>502</html>"):
         with pytest.raises(SourceError):
             parse_week(malformed, PROVIDER_WEEK, CODE)
-    with pytest.raises(SourceError):
+    with pytest.raises(SourceError, match="does not belong to the requested group"):
         parse_week(html, PROVIDER_WEEK, "ДРУГАЯ")
 
 
