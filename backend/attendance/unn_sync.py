@@ -118,7 +118,10 @@ def sync(conn: psycopg.Connection, source: UnnSchedule, first_week: date, weeks:
                 teacher_events[identifier] = source.teacher_week(week, identifier)
                 sleep(REQUEST_PAUSE)
         except NETWORK_ERRORS as error:
-            LOG.warning("UNN teacher schedule unavailable week=%s error=%s", week, type(error).__name__)
+            LOG.warning(
+                "UNN teacher=%s week=%s error=%s", identifier, week,
+                error if isinstance(error, SourceError) else type(error).__name__,
+            )
             complete = False
             continue
 
@@ -131,7 +134,10 @@ def sync(conn: psycopg.Connection, source: UnnSchedule, first_week: date, weeks:
                     group["unn_code"], week, len(lessons), changed, cancelled,
                 )
             except (*NETWORK_ERRORS, psycopg.Error) as error:
-                LOG.warning("UNN sync failed group=%s week=%s error=%s", group["unn_code"], week, type(error).__name__)
+                LOG.warning(
+                    "UNN sync failed group=%s week=%s error=%s", group["unn_code"], week,
+                    error if isinstance(error, SourceError) else type(error).__name__,
+                )
                 complete = False
             finally:
                 sleep(REQUEST_PAUSE)

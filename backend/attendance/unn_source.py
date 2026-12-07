@@ -57,7 +57,8 @@ class SelectOptions(HTMLParser):
 
     def handle_endtag(self, tag):
         if tag == "option" and self.selected:
-            if self.option:
+            # The lecturer menu uses -1 for the "Вакансия" entry.
+            if self.option and (self.select_id != "lector" or self.option != "-1"):
                 self.options[external_id(self.option)] = normalized("".join(self.label))
             self.option = None
         if tag == "select":
@@ -106,6 +107,8 @@ def parse_week(html: str, week: date, group_code: str | None = None) -> list[Les
         if not isinstance(events, list):
             raise SourceError("Schedule events must be an array")
         return parse_events(events, week, group_code)
+    except SourceError:
+        raise
     except (KeyError, TypeError, ValueError, OverflowError) as exc:
         raise SourceError("Unexpected event format in UNN schedule") from exc
 
