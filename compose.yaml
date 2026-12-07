@@ -26,7 +26,7 @@ services:
       POSTGRES_APP_PASSWORD: ${POSTGRES_PASSWORD:?Run python ops/init_env.py}
     volumes:
       - db-data:/var/lib/postgresql
-      - ./ops/db-init/001-role.sh:/docker-entrypoint-initdb.d/001-role.sh:ro
+      - ./ops/db-init/001-role.sql:/docker-entrypoint-initdb.d/001-role.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d attendance"]
       interval: 3s
