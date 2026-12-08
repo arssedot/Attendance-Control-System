@@ -32,17 +32,20 @@ function LessonList({ lessons, selected, onSelect, onEdit, onQr, weekly }: {
           <span className="lesson-meta">{lesson.group_name}<span>·</span>
             {lesson.building_name}{lesson.room === '—' ? '' : `, ауд. ${lesson.room}`}</span>
           {lesson.teacher_managed && <span className="lesson-meta">{lesson.source === 'UNN' ? 'Изменено в Attendance' : 'Добавлено вручную'}</span>}
+          {lesson.session_state && <span className={`badge lesson-status ${lesson.session_state === 'ACTIVE' ? 'positive' : ''}`}>
+            {sessionLabels[lesson.session_state]}
+          </span>}
         </div>
-        <span className={`badge ${lesson.session_state === 'ACTIVE' ? 'positive' : ''}`}>
-          {lesson.session_state ? sessionLabels[lesson.session_state] : 'По расписанию'}
-        </span>
       </button>
       {onQr && <div className="lesson-actions">
-        {!lesson.session_id && onEdit && <button className="button secondary" onClick={() => onEdit(lesson)}>
-          Изменить занятие
+        {onEdit && <button className="icon-button lesson-action" type="button" aria-label="Изменить занятие"
+          title={lesson.session_id ? 'Занятие можно изменить до первого выпуска QR' : 'Изменить занятие'}
+          disabled={Boolean(lesson.session_id)} onClick={() => onEdit(lesson)}>
+          <span className="lesson-action-dots" aria-hidden="true">⋯</span>
         </button>}
-        <button className="button secondary" onClick={() => onQr(lesson)}>
-          QR-код
+        <button className="icon-button lesson-action" type="button" aria-label="QR-код"
+          title="Открыть QR-код занятия" onClick={() => onQr(lesson)}>
+          <span className="lesson-qr-icon" aria-hidden="true"><i /><i /><i /><i /></span>
         </button>
       </div>}
     </li>} />
@@ -158,16 +161,18 @@ export function Dashboard({ user, themeControl, onLogout }: {
         {error && <ErrorNotice message={error} />}
         <div className="dashboard-grid">
           <section className="panel schedule-panel" aria-label="Занятия за выбранный период" aria-busy={!loaded}>
-            <div className="panel-heading">
+            <div className="panel-heading schedule-heading">
               <div><h2>Занятия</h2><p>{scheduleDateLabel(day, weekly)}{visible.some(item => item.source === 'UNN') && <>
                 {' · '}<a href="https://rasp.unn.ru/" target="_blank" rel="noreferrer">ННГУ</a>
               </>}</p></div>
-              <button className="button secondary end" onClick={() => setReload(value => value + 1)} disabled={!loaded || busy}
-                aria-label="Обновить расписание">Обновить</button>
+              <div className="schedule-tools">
+                {tab === 'schedule' && <button className="button secondary" onClick={() => setEditor({ lesson: null })}>
+                  <span className="schedule-add-mark" aria-hidden="true">+</span>Добавить занятие
+                </button>}
+                <button className="button secondary" onClick={() => setReload(value => value + 1)} disabled={!loaded || busy}
+                  aria-label="Обновить расписание">Обновить</button>
+              </div>
             </div>
-            {tab === 'schedule' && <div className="schedule-actions">
-              <button className="button secondary" onClick={() => setEditor({ lesson: null })}>Добавить занятие</button>
-            </div>}
             {sourceMessage && <p className="empty-inline" role="status">{sourceMessage}</p>}
             {!loaded ? <p className="empty-inline" role="status">Загружаем расписание…</p> : visible.length ? (
               <LessonList lessons={visible} selected={lesson?.id ?? null} onSelect={setSelection} weekly={weekly}
