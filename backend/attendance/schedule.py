@@ -11,6 +11,8 @@ from .domain import session_state
 from .errors import fail
 from .models import Lesson, LessonWrite, ScheduleOptions
 from .sessions import Page
+from .unn_source import monday
+from .unn_weeks import State, request_week
 
 router = APIRouter(tags=["schedule"])
 
@@ -70,6 +72,19 @@ def options(conn: Db, user: Teacher) -> ScheduleOptions:
     groups = conn.execute("SELECT id, COALESCE(unn_code, name) AS name FROM groups ORDER BY name").fetchall()
     buildings = conn.execute("SELECT id, name FROM buildings ORDER BY name").fetchall()
     return ScheduleOptions(groups=groups, buildings=buildings)
+
+
+@router.post("/schedule/import")
+def import_week(conn: Db, user: CurrentUser, week: date) -> dict[str, State]:
+    if not 1970 <= week.year <= 9998:
+        fail(422, "INVALID_DATE", "Дата выходит за допустимые границы.")
+    if user["role"] == "ROLE_TEACHER":
+        kind = "teacher"
+        row = conn.execute("SELECT unn_id FROM users WHERE id = %s", (user["id"],)).fetchone()
+    else:
+        kind = "group"
+        row = conn.execute("SELECT unn_id FROM groups WHERE id = %s", (user["group_id"],)).fetchone()
+    return {"state": request_week(conn, kind, row["unn_id"], monday(week)) if row and row["unn_id"] else "LOCAL"}
 
 
 def read_written_lesson(conn: Db, user: dict, lesson_id: UUID) -> Lesson:

@@ -43,6 +43,7 @@ export interface Session {
   late_at: string
   closed_at: string | null
   qr_image: string | null
+  check_in_url?: string | null
   server_time: string
 }
 
@@ -148,6 +149,37 @@ export async function readPage<T>(
   return request<T[]>(`${path}${path.includes('?') ? '&' : '?'}limit=50&offset=${offset}`)
 }
 
+type ImportState = 'LOCAL' | 'LOADING' | 'READY' | 'STALE' | 'UNAVAILABLE'
+export const importMessage = (state: ImportState) => ({
+  LOCAL: '', READY: '',
+  LOADING: 'Запросили расписание этой недели у ННГУ. Если список ещё пуст, обновите его через несколько секунд.',
+  STALE: 'ННГУ временно недоступен. Показано последнее сохранённое расписание.',
+  UNAVAILABLE: 'Эту неделю пока не удалось загрузить с ННГУ.',
+})[state]
+
+export async function readSchedule(
+  request: AuthorizedRequest, path: string, active: () => boolean, onStatus: (message: string) => void,
+): Promise<Lesson[]> {
+  const date = new URLSearchParams(path.split('?')[1]).get('date')
+  // During an upgrade, an earlier API can still serve the cached schedule.
+  const refresh = () => request<{ state: ImportState }>(`/schedule/import?week=${date}`, { method: 'POST' })
+    .catch(cause => {
+      if (cause instanceof ApiError && cause.status === 404) return { state: 'LOCAL' as const }
+      if (cause instanceof ApiError && cause.status === 401) throw cause
+      return { state: 'UNAVAILABLE' as const }
+    })
+  let { state } = await refresh()
+  for (let attempt = 0; state === 'LOADING' && attempt < 9 && active(); attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 1_250))
+    if (!active()) return []
+    const result = await refresh()
+    state = result.state
+  }
+  if (!active()) return []
+  onStatus(importMessage(state))
+  return readPage<Lesson>(request, path)
+}
+
 export const timeLabel = (value: string) =>
   new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', hour: '2-digit', minute: '2-digit' })
     .format(new Date(value))
@@ -162,3 +194,13 @@ export function moscowDate(value = new Date()): string {
   const part = (name: string) => parts.find(item => item.type === name)?.value
   return `${part('year')}-${part('month')}-${part('day')}`
 }
+
+export const moscowCalendarDay = (day: string) => new Date(`${day}T12:00:00Z`)
+
+export function shiftMoscowDate(day: string, days: number) {
+  const next = moscowCalendarDay(day)
+  next.setUTCDate(next.getUTCDate() + days)
+  return moscowDate(next)
+}
+
+export const scheduleWeek = (day: string) => shiftMoscowDate(day, -((moscowCalendarDay(day).getUTCDay() + 6) % 7))

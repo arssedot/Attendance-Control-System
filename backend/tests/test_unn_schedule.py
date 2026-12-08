@@ -11,7 +11,8 @@ from test_api import GEO, PREFIX, headers, login
 from attendance.config import MOSCOW
 from attendance.manage import DEMO_GROUP
 from attendance.unn_source import Lesson, SourceError, UnnSchedule, monday, parse_week
-from attendance.unn_sync import bind_group, bound_groups, building_key, reconcile, sync
+from attendance.unn_sync import bind_group, bound_groups, building_key, import_requested_week, reconcile, sync
+from attendance.unn_weeks import claim_week
 
 OFFICIAL_ID = 281474976700010
 CODE = "ТЕСТ-01"
@@ -145,3 +146,53 @@ def test_teacher_feed_fills_gaps_and_keeps_manual_overrides(client, seeded_datab
         updated, = client.get(route, params=params, headers=student).json()
         assert updated["subject"] == "Изменённая пара"
         assert updated["teacher_managed"] is True
+
+
+def test_archived_week_downloads_for_each_role_and_keeps_cached_rows_on_failure(client, seeded_database):
+    teacher = headers(login(client, "teacher", "web")[0])
+    student = headers(login(client, "student", "web")[0])
+    week = date(2026, 9, 7)
+    starts = datetime(2026, 9, 8, 10, tzinfo=MOSCOW)
+    lesson = Lesson(1201, "Архивная пара", "Преподаватель ННГУ", "Корпус", "101", starts,
+                    starts + timedelta(hours=1), (CODE,))
+    import_path = f"{PREFIX}/schedule/import?week={week}"
+    list_path = f"{PREFIX}/schedule?date={week}&days=7"
+
+    class Source:
+        def teacher_lessons(self, *_):
+            return [lesson]
+
+        def group_week(self, *_):
+            return [lesson]
+
+    class Unavailable:
+        def group_week(self, *_):
+            raise URLError("UNN not available")
+
+    def state(account):
+        response = client.post(import_path, headers=account)
+        assert response.status_code == 200, response.text
+        return response.json()["state"]
+
+    assert state(student) == "LOCAL"
+    with psycopg.connect(seeded_database, row_factory=dict_row, autocommit=True) as conn:
+        name = conn.execute("SELECT name FROM groups WHERE id = %s", (DEMO_GROUP,)).fetchone()["name"]
+        bind_group(conn, OFFICIAL_ID, CODE, name)
+        conn.execute("UPDATE users SET unn_id = 601 WHERE login = 'teacher'")
+        assert state(student) == state(student) == "LOADING"
+        job = claim_week(conn)
+        assert job == {"kind": "group", "unn_id": OFFICIAL_ID, "week": week}
+        assert claim_week(conn) is None
+        import_requested_week(conn, Source(), job)
+        assert state(student) == "READY"
+        assert state(teacher) == "LOADING"
+        import_requested_week(conn, Source(), claim_week(conn))
+        assert state(teacher) == "READY"
+        teacher_lesson, = client.get(list_path, headers=teacher).json()
+        student_lesson, = client.get(list_path, headers=student).json()
+        assert teacher_lesson["id"] == student_lesson["id"]
+        conn.execute("UPDATE unn_weeks SET synced_at = now() - interval '3 days' WHERE kind = 'group'")
+        assert state(student) == "LOADING"
+        import_requested_week(conn, Unavailable(), claim_week(conn))
+        assert state(student) == "STALE"
+        assert client.get(list_path, headers=student).json() == [student_lesson]

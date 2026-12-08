@@ -11,17 +11,21 @@ import { decode } from 'jpeg-js'
 import jsQR from 'jsqr'
 import {
   ApiError, type HistoryMark, type Lesson, type Mark, type QrPreview, type User,
-  attendanceQrToken, methodLabel, moscowDate, readPage, statusLabel, timeLabel,
+  attendanceQrToken, methodLabel, moscowCalendarDay, moscowDate, readPage, readSchedule, scheduleWeek,
+  shiftMoscowDate, statusLabel, timeLabel,
 } from '@attendance/shared'
 import { authorized, restore, signIn, signOut } from './auth'
 
 const colors = {
-  background: '#f7f7fb', white: '#ffffff', text: '#222138', muted: '#5c5a70',
-  line: '#e6e4f0', accent: '#5b42c0', accentSoft: '#eee9ff',
+  background: '#f4f6fb', white: '#ffffff', text: '#1b2549', muted: '#4d5871',
+  line: '#dde4f0', accent: '#213b8a', accentSoft: '#e8eefc',
   success: '#12614b', successSoft: '#dbf4e9', error: '#9a2940', errorSoft: '#fff0f3',
 }
 const dayFormat = new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Europe/Moscow', day: 'numeric', month: 'long', weekday: 'long',
+})
+const weekFormat = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Europe/Moscow', day: 'numeric', month: 'short', year: 'numeric',
 })
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : 'Операция не выполнена. Повторите попытку.'
@@ -183,6 +187,8 @@ function StudentHome({ user, onLogout, onExpired }: {
 }) {
   const [screen, setScreen] = useState<'schedule' | 'history'>('schedule')
   const [day, setDay] = useState(moscowDate)
+  const [dateDraft, setDateDraft] = useState<string | null>(null)
+  const [sourceMessage, setSourceMessage] = useState('')
   const [lessons, setLessons] = useState<Lesson[]>([])
   const [records, setRecords] = useState<HistoryMark[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -207,7 +213,8 @@ function StudentHome({ user, onLogout, onExpired }: {
   const running = useRef(false)
   const expiredCallback = useRef(onExpired)
   expiredCallback.current = onExpired
-  const path = screen === 'schedule' ? `/schedule?date=${day}` : '/student/attendance'
+  const week = scheduleWeek(day)
+  const path = screen === 'schedule' ? `/schedule?date=${week}&days=7` : '/student/attendance'
 
   useEffect(() => {
     const listener = AppState.addEventListener('change', next => setForeground(next === 'active'))
@@ -218,8 +225,12 @@ function StudentHome({ user, onLogout, onExpired }: {
     let mounted = true
     setLoaded(false)
     setMore(false)
+    setSourceMessage('')
     const request = screen === 'schedule'
-      ? readPage<Lesson>(authorized, path).then(data => { if (mounted) setLessons(data); return data })
+      ? readSchedule(authorized, path, () => mounted, setSourceMessage).then(data => {
+        if (mounted) setLessons(data)
+        return data
+      })
       : readPage<HistoryMark>(authorized, path).then(data => { if (mounted) setRecords(data); return data })
     void request.then(data => { if (mounted) setMore(data.length === 50) })
       .catch(cause => {
@@ -239,11 +250,22 @@ function StudentHome({ user, onLogout, onExpired }: {
     setMark(null)
   }
 
-  function moveDay(delta: number) {
-    const value = new Date(`${day}T12:00:00Z`)
-    value.setUTCDate(value.getUTCDate() + delta)
+  function moveWeek(delta: number) {
     resetPage()
-    setDay(moscowDate(value))
+    setDay(shiftMoscowDate(day, delta * 7))
+  }
+
+  function goToDate() {
+    const parts = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(dateDraft ?? '')
+    const iso = parts && `${parts[3]}-${parts[2]}-${parts[1]}`
+    if (!parts || !iso || Number(parts[3]) < 1970 || Number(parts[3]) > 9998
+        || !Number.isFinite(Date.parse(iso)) || moscowDate(moscowCalendarDay(iso)) !== iso) {
+      setError('Введите дату в формате ДД.ММ.ГГГГ.')
+      return
+    }
+    resetPage()
+    setDateDraft(null)
+    setDay(iso)
   }
 
   function showError(cause: unknown) {
@@ -433,20 +455,34 @@ function StudentHome({ user, onLogout, onExpired }: {
       {screen === 'schedule' ? <>
         <Text accessibilityRole="header" style={styles.title}>Мои занятия</Text>
         <View style={styles.dateRow}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Предыдущий день" disabled={disabled}
-            onPress={() => moveDay(-1)} style={styles.dateButton}><Text style={styles.dateArrow}>‹</Text></Pressable>
-          <Text style={styles.date}>{dayFormat.format(new Date(`${day}T12:00:00Z`))}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Следующий день" disabled={disabled}
-            onPress={() => moveDay(1)} style={styles.dateButton}><Text style={styles.dateArrow}>›</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Предыдущая неделя" disabled={disabled}
+            onPress={() => moveWeek(-1)} style={styles.dateButton}><Text style={styles.dateArrow}>‹</Text></Pressable>
+          <Text style={styles.date}>{weekFormat.format(moscowCalendarDay(week))} — {weekFormat.format(moscowCalendarDay(shiftMoscowDate(week, 6)))}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Следующая неделя" disabled={disabled}
+            onPress={() => moveWeek(1)} style={styles.dateButton}><Text style={styles.dateArrow}>›</Text></Pressable>
         </View>
+        <View style={styles.tabs}>
+          <View style={styles.flex}><Button secondary disabled={disabled} onPress={() => { resetPage(); setDay(moscowDate()) }}>Сегодня</Button></View>
+          <View style={styles.flex}><Button secondary disabled={disabled} onPress={() => {
+            resetPage()
+            setDateDraft(current => current === null ? day.split('-').reverse().join('.') : null)
+          }}>{dateDraft === null ? 'К дате' : 'Отмена'}</Button></View>
+        </View>
+        {dateDraft !== null && <View style={styles.card}>
+          <Text style={styles.label}>Дата занятий</Text>
+          <TextInput accessibilityLabel="Дата занятий" style={styles.input} placeholder="ДД.ММ.ГГГГ" value={dateDraft}
+            maxLength={10} onChangeText={setDateDraft} onSubmitEditing={goToDate} />
+          <Button secondary disabled={disabled} onPress={goToDate}>Показать неделю</Button>
+        </View>}
         <Button disabled={disabled} onPress={() => void openCamera()}>Сканировать QR-код</Button>
       </> : <Text accessibilityRole="header" style={styles.title}>История отметок</Text>}
       {error ? <Notice>{error}</Notice> : null}
+      {screen === 'schedule' && sourceMessage ? <Text accessibilityLiveRegion="polite" style={styles.muted}>{sourceMessage}</Text> : null}
       {mark ? <Notice success>{`Отметка сохранена в ${timeLabel(mark.created_at)} · ${statusLabel(mark.status)}`}</Notice> : null}
       {loaded ? <Button secondary disabled={disabled} onPress={() => { resetPage(); setVersion(value => value + 1) }}>Обновить список</Button>
         : <ActivityIndicator accessibilityLabel="Загрузка" color={colors.accent} />}
       {loaded && screen === 'schedule' && lessons.map(lesson => <View key={lesson.id} style={styles.card}>
-        <Text style={styles.lessonTime}>{timeLabel(lesson.starts_at)}–{timeLabel(lesson.ends_at)}</Text>
+        <Text style={styles.lessonTime}>{dayFormat.format(new Date(lesson.starts_at))} · {timeLabel(lesson.starts_at)}–{timeLabel(lesson.ends_at)}</Text>
         <Text style={styles.subject}>{lesson.subject}</Text>
         <Text style={styles.muted}>{lesson.building_name}{lesson.room === '—' ? '' : ` · ауд. ${lesson.room}`}</Text>
         <Text style={styles.muted}>{lesson.teacher_name}</Text>
@@ -464,8 +500,8 @@ function StudentHome({ user, onLogout, onExpired }: {
         <Text style={styles.muted}>{timeLabel(record.created_at)} · {methodLabel(record.method)}</Text>
         <Text style={styles.marked}>{statusLabel(record.status)}</Text>
       </View>)}
-      {loaded && !error && (screen === 'schedule' ? !lessons.length : !records.length)
-        ? <Text style={styles.muted}>{screen === 'schedule' ? 'На этот день занятий нет.' : 'Сохранённых отметок пока нет.'}</Text> : null}
+      {loaded && !error && (screen === 'schedule' ? !sourceMessage && !lessons.length : !records.length)
+        ? <Text style={styles.muted}>{screen === 'schedule' ? 'На эту неделю занятий нет.' : 'Сохранённых отметок пока нет.'}</Text> : null}
       {loaded && more ? <Button secondary disabled={disabled} onPress={() => void loadMore()}>Показать ещё</Button> : null}
     </ScrollView>
     <Modal visible={cameraOpen} animationType="slide" onRequestClose={closeCamera}>
@@ -542,5 +578,5 @@ const styles = StyleSheet.create({
   subject: { color: colors.text, fontSize: 17, fontWeight: '700' },
   marked: { color: colors.success, fontSize: 14, fontWeight: '700' },
   scanner: { flex: 1, backgroundColor: colors.background, padding: 16, gap: 12 },
-  camera: { flex: 1, backgroundColor: '#222138', borderRadius: 14, overflow: 'hidden' },
+  camera: { flex: 1, backgroundColor: colors.text, borderRadius: 14, overflow: 'hidden' },
 })

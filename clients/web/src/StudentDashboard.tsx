@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { CalendarDays, ClipboardList, LogOut, MapPin, RefreshCw } from 'lucide-react'
 import {
-  type HistoryMark, type Lesson, type Mark, type User, methodLabel, moscowDate, readPage, statusLabel, timeLabel,
+  type HistoryMark, type Lesson, type Mark, type User, methodLabel, moscowDate, readPage, readSchedule, statusLabel, timeLabel,
 } from '@attendance/shared'
 import { Brand, ErrorNotice, messageOf } from './App'
 import { authorized } from './auth'
@@ -24,6 +24,7 @@ export function StudentDashboard({ user, themeControl, onLogout }: {
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState('')
+  const [sourceMessage, setSourceMessage] = useState('')
   const path = tab === 'schedule' ? schedulePath(day, weekly) : '/student/attendance'
 
   useEffect(() => {
@@ -31,8 +32,9 @@ export function StudentDashboard({ user, themeControl, onLogout }: {
     setLoaded(false)
     setError('')
     setNotice('')
+    setSourceMessage('')
     const request = tab === 'schedule'
-      ? readPage<Lesson>(authorized, path).then(rows => {
+      ? readSchedule(authorized, path, () => active, setSourceMessage).then(rows => {
         if (active) { setLessons(rows); setHasMore(rows.length === 50) }
       })
       : readPage<HistoryMark>(authorized, path).then(rows => {
@@ -115,6 +117,7 @@ export function StudentDashboard({ user, themeControl, onLogout }: {
             <button className="icon-button outline end" aria-label="Обновить" disabled={!loaded || pending}
               onClick={() => setRevision(value => value + 1)}><RefreshCw size={17} /></button>
           </div>
+          {sourceMessage && <p className="empty-inline" role="status">{sourceMessage}</p>}
           {!loaded ? <p className="empty-inline" role="status">Загружаем…</p>
             : tab === 'schedule' ? (lessons.length ? <ul className="lesson-list">
               {lessons.map(lesson => <li className="lesson student-lesson" key={lesson.id}>
@@ -132,7 +135,7 @@ export function StudentDashboard({ user, themeControl, onLogout }: {
                   : lesson.session_state === 'ACTIVE' && <button className="button secondary" disabled={pending}
                     onClick={() => void run(() => register(lesson))}>Отметиться по геолокации</button>}
               </li>)}
-            </ul> : <p className="empty-inline">На выбранный период занятий нет.</p>)
+            </ul> : !sourceMessage && <p className="empty-inline">На выбранный период занятий нет.</p>)
               : (marks.length ? <ul className="lesson-list">
                 {marks.map(mark => <li className="lesson student-lesson" key={mark.session_id}>
                   <div className="lesson-time">
