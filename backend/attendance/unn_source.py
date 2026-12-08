@@ -91,6 +91,7 @@ class Lesson:
     room: str
     starts_at: datetime
     ends_at: datetime
+    groups: tuple[str, ...] = ()
 
 
 def parse_week(html: str, week: date, group_code: str | None = None) -> list[Lesson]:
@@ -125,7 +126,8 @@ def parse_events(events: list[dict], week: date, group_code: str | None) -> list
         # Single-group responses can omit the resource label for some classes.
         if resource is not None and not isinstance(resource, str):
             raise SourceError("Unexpected event resource")
-        if group_code and resource and group_code not in {normalized(name) for name in resource.split(",")}:
+        groups = tuple(normalized(name) for name in resource.split(",")) if resource else ()
+        if group_code and groups and group_code not in groups:
             raise SourceError("Schedule event does not belong to the requested group")
         start, end = local_datetime(event["start"]), local_datetime(event["end"])
         if not week <= start.date() < week + timedelta(days=7) or end <= start:
@@ -139,7 +141,7 @@ def parse_events(events: list[dict], week: date, group_code: str | None) -> list
         identifier = external_id(event["id"])
         lesson = Lesson(
             identifier, lines[0], ", ".join(filter(None, lines[1:-2])),
-            normalized(building), normalized(room) if separator and room.strip() else "—", start, end,
+            normalized(building), normalized(room) if separator and room.strip() else "—", start, end, groups,
         )
         if identifier in lessons and lessons[identifier] != lesson:
             raise SourceError("Conflicting events with the same identifier")
@@ -174,5 +176,5 @@ class UnnSchedule:
     def group_week(self, week: date, identifier: int, code: str) -> list[Lesson]:
         return parse_week(self.post("schedule.php", week, 1, gr=identifier), week, code)
 
-    def teacher_week(self, week: date, identifier: int) -> set[int]:
-        return {lesson.id for lesson in parse_week(self.post("schedule.php", week, 2, lec=identifier), week)}
+    def teacher_lessons(self, week: date, identifier: int) -> list[Lesson]:
+        return parse_week(self.post("schedule.php", week, 2, lec=identifier), week)

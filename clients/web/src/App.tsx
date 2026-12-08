@@ -3,6 +3,7 @@ import { ArrowRight, Eye, EyeOff, Moon, ScanLine, Sun } from 'lucide-react'
 import { ApiError, type User } from '@attendance/shared'
 import { login, logout, refresh } from './auth'
 import { Dashboard } from './Dashboard'
+import { StudentDashboard } from './StudentDashboard'
 
 type Theme = 'system' | 'light' | 'dark'
 
@@ -53,10 +54,13 @@ export default function App() {
   </label>
 
   if (loading) return <main className="boot" aria-busy="true"><Brand /><p>Подключение…</p></main>
-  if (user?.role === 'ROLE_TEACHER') return <Dashboard key={user.id} user={user} themeControl={themeControl} onLogout={async () => {
-    await logout()
-    setUser(null)
-  }} />
+  if (user) {
+    const Cabinet = user.role === 'ROLE_TEACHER' ? Dashboard : StudentDashboard
+    return <Cabinet key={user.id} user={user} themeControl={themeControl} onLogout={async () => {
+      await logout()
+      setUser(null)
+    }} />
+  }
   return <LoginPage initialMessage={message} themeControl={themeControl} onLogin={setUser} />
 }
 
@@ -76,9 +80,6 @@ function LoginPage({ initialMessage, themeControl, onLogin }: {
     setError('')
     try {
       const result = await login(String(form.get('login')), String(form.get('password')))
-      if (result.user.role !== 'ROLE_TEACHER') {
-        throw new Error('Для кабинета преподавателя нужна учётная запись преподавателя.')
-      }
       onLogin(result.user)
     } catch (cause) {
       setError(messageOf(cause))
@@ -93,7 +94,7 @@ function LoginPage({ initialMessage, themeControl, onLogin }: {
       <form className="panel login-card" onSubmit={submit}>
         <span className="login-symbol"><ScanLine size={28} /></span>
         <h1>Вход в кабинет</h1>
-        <p className="muted">Управляйте регистрацией и просматривайте посещаемость своих занятий.</p>
+        <p className="muted">Войдите под своей учётной записью, чтобы открыть расписание и посещаемость.</p>
         <label className="field">Логин
           <input name="login" autoComplete="username" placeholder="Введите логин" required maxLength={254} />
         </label>

@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 import psycopg
@@ -36,6 +36,44 @@ def open_lesson(client, teacher, lesson_id, **values):
     response = client.post(f"{PREFIX}/sessions", json={"schedule_id": lesson_id, **values}, headers=teacher)
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def test_manual_lesson_and_renewed_qr_outside_schedule(client, seeded_database):
+    teacher = headers(login(client, "teacher", "web")[0])
+    student = headers(login(client, "student", "web")[0])
+    student2 = headers(login(client, "student2", "web")[0])
+    outsider = headers(login(client, "other", "web")[0])
+    options_url = f"{PREFIX}/schedule/options"
+    assert_error(client.get(options_url, headers=student), 403, "ROLE_FORBIDDEN")
+    options = client.get(options_url, headers=teacher).json()
+    start = datetime.now(MOSCOW) + timedelta(days=1)
+    payload = {
+        "subject": "Контрольная пара", "room": "101", "group_id": str(DEMO_GROUP),
+        "building_id": options["buildings"][0]["id"], "starts_at": start.isoformat(),
+        "ends_at": (start + timedelta(hours=1)).isoformat(),
+    }
+    route = f"{PREFIX}/schedule"
+    assert_error(client.post(route, json=payload, headers=student), 403, "ROLE_FORBIDDEN")
+    result = client.post(route, json=payload, headers=teacher)
+    assert result.status_code == 201, result.text
+    lesson_id = result.json()["id"]
+    assert_error(client.patch(f"{route}/{lesson_id}", json=payload, headers=student), 403, "ROLE_FORBIDDEN")
+    listed = client.get(route, params={"date": start.date()}, headers=student).json()
+    assert any(row["id"] == lesson_id for row in listed)
+    session = open_lesson(client, teacher, lesson_id, open_now=True)
+    path = f"{PREFIX}/sessions/{session['id']}"
+    mark_path = f"{PREFIX}/attendance/qr"
+    original = {"token": qr_token(seeded_database, session), **GEO}
+    assert client.post(mark_path, json=original, headers=student).status_code == 200
+    assert client.patch(path, json={"close": True}, headers=teacher).json()["state"] == "CLOSED"
+    renewed = client.patch(path, json={"ttl_minutes": 10, "renew": True}, headers=teacher).json()
+    assert renewed["id"] == session["id"] and renewed["state"] == "ACTIVE"
+    assert_error(client.post(mark_path, json=original, headers=student2), 422, "QR_EXPIRED")
+    replacement = {"token": qr_token(seeded_database, renewed), **GEO}
+    assert_error(client.post(mark_path, json=replacement, headers=outsider), 404, "SESSION_NOT_FOUND")
+    assert client.post(mark_path, json=replacement, headers=student2).status_code == 200
+    assert len(client.get(path + "/attendance", headers=teacher).json()) == 2
+    assert_error(client.patch(f"{route}/{lesson_id}", json=payload, headers=teacher), 409, "SCHEDULE_HAS_SESSION")
 
 
 def qr_token(dsn, session):

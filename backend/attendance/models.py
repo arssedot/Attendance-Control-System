@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 Role = Literal["ROLE_TEACHER", "ROLE_STUDENT"]
 Client = Literal["web", "mobile"]
@@ -41,17 +41,19 @@ class SessionCreate(Input):
     schedule_id: UUID
     ttl_minutes: int = Field(10, ge=1, le=120)
     late_after_minutes: int = Field(5, ge=0, le=30)
+    open_now: bool = False
 
 
 class SessionPatch(Input):
     ttl_minutes: int | None = Field(None, ge=1, le=120)
     late_after_minutes: int | None = Field(None, ge=0, le=30)
     close: Literal[True] | None = None
+    renew: bool = False
 
     @model_validator(mode="after")
     def validate_action(self):
         has_settings = self.ttl_minutes is not None or self.late_after_minutes is not None
-        if bool(self.close) == has_settings:
+        if bool(self.close) == has_settings or (self.renew and self.ttl_minutes is None):
             raise ValueError("Укажите срок или границу опоздания либо закройте сессию.")
         return self
 
@@ -82,6 +84,37 @@ class Lesson(BaseModel):
     marked: bool
     source: Literal["LOCAL", "UNN"]
     geozone_configured: bool
+    group_id: UUID | None
+    building_id: UUID | None
+    teacher_managed: bool
+
+
+LessonText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=250)]
+
+
+class LessonWrite(Input):
+    subject: LessonText
+    room: LessonText
+    group_id: UUID | None
+    building_id: UUID | None
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def validate_times(self):
+        if not (1970 <= self.starts_at.year <= 9998 and self.ends_at > self.starts_at):
+            raise ValueError("Укажите допустимое время начала и окончания занятия.")
+        return self
+
+
+class ScheduleOption(BaseModel):
+    id: UUID
+    name: str
+
+
+class ScheduleOptions(BaseModel):
+    groups: list[ScheduleOption]
+    buildings: list[ScheduleOption]
 
 
 class QrCode(Input):

@@ -2,7 +2,7 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import psycopg
 
@@ -73,13 +73,50 @@ def seed_demo(conn: psycopg.Connection, password: str):
     conn.execute((ROOT / "fixtures" / "demo_schedule.sql").read_text(encoding="utf-8"))
 
 
+def seed_unn_demo(conn: psycopg.Connection, password: str, args):
+    if not 12 <= len(password) <= 256:
+        raise ValueError("DEMO_PASSWORD must be between 12 and 256 characters")
+    group = conn.execute("SELECT id FROM groups WHERE unn_code = %s", (args.group,)).fetchone()
+    if group is None:
+        raise SystemExit("Bind the official group before creating the demo student.")
+    for login, name, role, group_id in (
+        ("teacher-unn", args.teacher_name, "ROLE_TEACHER", None),
+        ("student-unn", args.student_name, "ROLE_STUDENT", group[0]),
+    ):
+        updated = conn.execute(
+            """
+            INSERT INTO users (id, login, display_name, role, group_id, password_hash)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            ON CONFLICT (login) DO UPDATE SET display_name = excluded.display_name, group_id = excluded.group_id,
+                password_hash = excluded.password_hash
+            WHERE users.role = excluded.role
+              AND (users.group_id IS NOT DISTINCT FROM excluded.group_id OR NOT EXISTS (
+                  SELECT 1 FROM attendance WHERE student_id = users.id
+              ))
+            RETURNING id
+            """,
+            (uuid4(), login, name.strip(), role, group_id, hasher.hash(password)),
+        ).fetchone()
+        if not updated:
+            raise SystemExit(f"Cannot repurpose demo login {login} because it has conflicting data.")
+        conn.execute("DELETE FROM auth_sessions WHERE user_id = %s", (updated[0],))
+
+
 def main():
     parser = argparse.ArgumentParser(description="Manage the Attendance database")
-    parser.add_argument("command", choices=("migrate", "downgrade", "seed-demo"))
+    commands = parser.add_subparsers(dest="command", required=True)
+    for command in ("migrate", "downgrade", "seed-demo"):
+        commands.add_parser(command)
+    demo = commands.add_parser("seed-unn-demo")
+    demo.add_argument("--group", required=True)
+    demo.add_argument("--teacher-name", required=True)
+    demo.add_argument("--student-name", required=True)
     args = parser.parse_args()
     with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5) as conn:
         if args.command == "seed-demo":
             seed_demo(conn, os.environ["DEMO_PASSWORD"])
+        elif args.command == "seed-unn-demo":
+            seed_unn_demo(conn, os.environ["DEMO_PASSWORD"], args)
         else:
             migrate(conn, down=args.command == "downgrade")
 

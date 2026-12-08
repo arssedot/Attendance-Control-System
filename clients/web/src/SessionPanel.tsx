@@ -60,10 +60,10 @@ export function SessionPanel({ lesson, onUpdate }: { lesson: Lesson; onUpdate: (
     try {
       const data = session
         ? await authorized<Session>(`/sessions/${session.id}`, {
-          method: 'PATCH', body: close ? { close: true } : payload,
+          method: 'PATCH', body: close ? { close: true } : { ...payload, renew: true },
         })
         : await authorized<Session>('/sessions', {
-          method: 'POST', body: { ...payload, schedule_id: lesson.id },
+          method: 'POST', body: { ...payload, schedule_id: lesson.id, open_now: true },
         })
       setSession(data)
       onUpdate(data)
@@ -80,7 +80,7 @@ export function SessionPanel({ lesson, onUpdate }: { lesson: Lesson; onUpdate: (
     void save()
   }
 
-  const mayUpdate = (!lesson.session_id && lesson.geozone_configured) || (session?.state !== 'CLOSED' && session !== null)
+  const mayUpdate = (!sessionId && lesson.group_id && lesson.geozone_configured) || session !== null
   return <section className="panel session-panel" aria-busy={busy}>
     <div className="panel-heading">
       <div className="heading-icon"><ScanLine size={20} /></div>
@@ -97,7 +97,9 @@ export function SessionPanel({ lesson, onUpdate }: { lesson: Lesson; onUpdate: (
         <button className="button secondary" onClick={() => projector.current?.showModal()}><Expand size={16} />На экран</button>
       </div>
     </div>}
-    {!sessionId && <div className="session-preview"><ScanLine size={28} /><p>{lesson.geozone_configured
+    {!sessionId && <div className="session-preview"><ScanLine size={28} /><p>{!lesson.group_id
+      ? 'Подключите учебную группу, чтобы открыть регистрацию.'
+      : lesson.geozone_configured
       ? 'QR-код появится после открытия регистрации.'
       : 'Для корпуса занятия ещё не настроена геозона. Регистрация недоступна.'}</p></div>}
     {session && !image && <div className="session-preview"><Clock3 size={28} />
@@ -114,8 +116,8 @@ export function SessionPanel({ lesson, onUpdate }: { lesson: Lesson; onUpdate: (
             onChange={event => setLate(event.target.valueAsNumber)} />
         </label>
       </div>
-      <button className="button primary" disabled={busy}>{session ? 'Обновить срок и QR-код' : 'Открыть регистрацию'}</button>
-      {session && !confirmClose && <button className="button danger" type="button" disabled={busy}
+      <button className="button primary" disabled={busy}>{session ? 'Выпустить новый QR-код' : 'Открыть регистрацию'}</button>
+      {image && !confirmClose && <button className="button danger" type="button" disabled={busy}
         onClick={() => setConfirmClose(true)}>Завершить регистрацию</button>}
       {session && confirmClose && <div className="confirm" role="group" aria-label="Подтверждение завершения">
         <p>После завершения студенты больше не смогут отметиться.</p>

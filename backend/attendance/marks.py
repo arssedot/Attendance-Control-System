@@ -43,7 +43,7 @@ def registration_time(conn: Db, row: dict, qr: QrProof | None):
     now = database_time(conn)
     if row["closed_at"] is not None:
         fail(409, "SESSION_CLOSED", "Преподаватель завершил регистрацию.")
-    if not row["starts_at"] <= now < min(row["expires_at"], row["ends_at"]):
+    if not row["issued_at"] <= now < row["expires_at"]:
         fail(409, "SESSION_EXPIRED", "Время регистрации истекло. Обратитесь к преподавателю.")
     if qr and (
         qr.version != row["qr_version"]

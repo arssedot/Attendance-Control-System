@@ -47,14 +47,14 @@ def reconcile(
         active_ids = {lesson.id for lesson in lessons}
         rows = conn.execute(
             """
-            SELECT id, unn_event_id FROM schedule
+            SELECT id, unn_event_id, teacher_managed FROM schedule
             WHERE group_id = %s AND unn_event_id IS NOT NULL
               AND ((starts_at >= %s AND starts_at < %s) OR unn_event_id = ANY(%s))
             ORDER BY unn_event_id FOR UPDATE
             """,
             (group["id"], start, end, list(active_ids)),
         ).fetchall()
-        protected = {
+        protected = {row["id"] for row in rows if row["teacher_managed"]} | {
             row["schedule_id"] for row in conn.execute(
                 "SELECT schedule_id FROM sessions WHERE schedule_id = ANY(%s)",
                 ([row["id"] for row in rows],),
@@ -103,26 +103,64 @@ def bound_groups(conn: psycopg.Connection) -> list[dict]:
     ).fetchall()
 
 
+def reconcile_teacher(conn: psycopg.Connection, teacher: dict, week: date, lessons: list[Lesson]):
+    begin = datetime.combine(week, time.min, MOSCOW)
+    with conn.transaction():
+        if not conn.execute(
+            "SELECT id FROM users WHERE id = %s AND unn_id = %s FOR SHARE",
+            (teacher["id"], teacher["unn_id"]),
+        ).fetchone():
+            raise SourceError("Teacher binding changed during sync")
+        for lesson in lessons:
+            conn.execute(
+                """
+                INSERT INTO schedule
+                    (id, teacher_id, unn_event_id, subject, room, starts_at, ends_at,
+                     unn_teacher_name, unn_building_name, unn_group_names)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (teacher_id, unn_event_id) WHERE group_id IS NULL DO UPDATE SET
+                    subject = excluded.subject, room = excluded.room, starts_at = excluded.starts_at,
+                    ends_at = excluded.ends_at, unn_teacher_name = excluded.unn_teacher_name,
+                    unn_building_name = excluded.unn_building_name, unn_group_names = excluded.unn_group_names,
+                    unn_cancelled = false
+                WHERE NOT schedule.teacher_managed
+                """,
+                (uuid4(), teacher["id"], lesson.id, lesson.subject, lesson.room, lesson.starts_at,
+                 lesson.ends_at, lesson.teacher, lesson.building, ", ".join(lesson.groups)),
+            )
+        conn.execute(
+            """
+            UPDATE schedule SET unn_cancelled = true
+            WHERE teacher_id = %s AND group_id IS NULL AND starts_at >= %s AND starts_at < %s
+              AND NOT unn_cancelled AND NOT teacher_managed AND NOT (unn_event_id = ANY(%s))
+            """,
+            (teacher["id"], begin, begin + timedelta(days=7), [lesson.id for lesson in lessons]),
+        )
+
+
 def sync(conn: psycopg.Connection, source: UnnSchedule, first_week: date, weeks: int) -> bool:
     groups = bound_groups(conn)
-    if not groups:
-        LOG.info("No groups are linked to UNN")
-        return True
-    teachers = [row["unn_id"] for row in conn.execute("SELECT unn_id FROM users WHERE unn_id IS NOT NULL ORDER BY unn_id")]
+    teachers = conn.execute("SELECT id, unn_id FROM users WHERE unn_id IS NOT NULL ORDER BY unn_id").fetchall()
     complete = True
     for offset in range(weeks):
         week = first_week + timedelta(weeks=offset)
         teacher_events = {}
-        try:
-            for identifier in teachers:
-                teacher_events[identifier] = source.teacher_week(week, identifier)
+        for teacher in teachers:
+            try:
+                identifier = teacher["unn_id"]
+                lessons = source.teacher_lessons(week, identifier)
+                reconcile_teacher(conn, teacher, week, lessons)
+                teacher_events[identifier] = {lesson.id for lesson in lessons}
+                LOG.info("UNN teacher=%s week=%s lessons=%d", identifier, week, len(lessons))
+            except (*NETWORK_ERRORS, psycopg.Error) as error:
+                LOG.warning(
+                    "UNN teacher=%s week=%s error=%s", identifier, week,
+                    error if isinstance(error, SourceError) else type(error).__name__,
+                )
+                complete = False
+            finally:
                 sleep(REQUEST_PAUSE)
-        except NETWORK_ERRORS as error:
-            LOG.warning(
-                "UNN teacher=%s week=%s error=%s", identifier, week,
-                error if isinstance(error, SourceError) else type(error).__name__,
-            )
-            complete = False
+        if len(teacher_events) != len(teachers):
             continue
 
         for group in groups:
