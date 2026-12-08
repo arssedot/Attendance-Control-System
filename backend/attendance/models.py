@@ -67,6 +67,7 @@ class SessionView(BaseModel):
     late_at: datetime
     closed_at: datetime | None
     qr_image: str | None
+    check_in_url: str | None = None
     server_time: datetime
 
 

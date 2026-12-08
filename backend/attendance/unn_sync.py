@@ -3,7 +3,7 @@ import logging
 import os
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
-from time import sleep
+from time import monotonic, sleep
 from uuid import UUID, uuid4
 
 import psycopg
@@ -11,6 +11,7 @@ from psycopg.rows import dict_row
 
 from .config import MOSCOW
 from .unn_source import Lesson, SourceError, UnnSchedule, external_id, monday, normalized
+from .unn_weeks import claim_week, finish_week, request_week
 
 LOG = logging.getLogger("attendance.unn")
 NETWORK_ERRORS = (OSError, SourceError, UnicodeError)
@@ -138,6 +139,112 @@ def reconcile_teacher(conn: psycopg.Connection, teacher: dict, week: date, lesso
         )
 
 
+def cached_teacher_events(conn: psycopg.Connection, event_ids: list[int]) -> dict[int, set[int]]:
+    events: dict[int, set[int]] = defaultdict(set)
+    for row in conn.execute(
+        """
+        SELECT u.unn_id, s.unn_event_id FROM schedule s JOIN users u ON u.id = s.teacher_id
+        WHERE s.group_id IS NULL AND s.unn_event_id = ANY(%s) AND NOT s.unn_cancelled AND u.unn_id IS NOT NULL
+        """,
+        (event_ids,),
+    ):
+        events[row["unn_id"]].add(row["unn_event_id"])
+    return events
+
+
+def refresh_group_owners(conn: psycopg.Connection, event_ids: list[int]):
+    owners: dict[int, list[UUID]] = defaultdict(list)
+    with conn.transaction():
+        rows = conn.execute(
+            """
+            SELECT s.unn_event_id, s.teacher_id FROM schedule s JOIN users u ON s.teacher_id = u.id
+            WHERE s.group_id IS NULL AND s.unn_event_id = ANY(%s) AND NOT s.unn_cancelled AND u.unn_id IS NOT NULL
+            """,
+            (event_ids,),
+        )
+        for row in rows:
+            owners[row["unn_event_id"]].append(row["teacher_id"])
+        linked = conn.execute(
+            """
+            SELECT id, unn_event_id FROM schedule
+            WHERE group_id IS NOT NULL AND unn_event_id = ANY(%s) AND NOT unn_cancelled AND NOT teacher_managed
+            ORDER BY group_id, unn_event_id FOR UPDATE
+            """,
+            (event_ids,),
+        ).fetchall()
+        for row in linked:
+            matches = owners[row["unn_event_id"]]
+            teacher_id = matches[0] if len(matches) == 1 else None
+            conn.execute(
+                """
+                UPDATE schedule s SET teacher_id = %s
+                WHERE id = %s AND teacher_id IS DISTINCT FROM %s
+                  AND NOT EXISTS (SELECT 1 FROM sessions WHERE schedule_id = s.id)
+                """,
+                (teacher_id, row["id"], teacher_id),
+            )
+
+
+def import_requested_week(conn: psycopg.Connection, source: UnnSchedule, job: dict):
+    kind, identifier, week = job["kind"], job["unn_id"], job["week"]
+    query = "SELECT id, unn_id FROM users WHERE unn_id = %s" if kind == "teacher" else (
+        "SELECT id, unn_id, unn_code FROM groups WHERE unn_id = %s"
+    )
+    target = conn.execute(query, (identifier,)).fetchone()
+    if not target:
+        finish_week(conn, kind, identifier, week, False)
+        return
+    try:
+        if kind == "teacher":
+            lessons = source.teacher_lessons(week, identifier)
+            begin = datetime.combine(week, time.min, MOSCOW)
+            with conn.transaction():
+                previous = conn.execute(
+                    """
+                    SELECT unn_event_id FROM schedule
+                    WHERE teacher_id = %s AND group_id IS NULL AND starts_at >= %s AND starts_at < %s
+                      AND NOT unn_cancelled
+                    """,
+                    (target["id"], begin, begin + timedelta(days=7)),
+                ).fetchall()
+                reconcile_teacher(conn, target, week, lessons)
+                refresh_group_owners(conn, list({item.id for item in lessons} | {r["unn_event_id"] for r in previous}))
+                memberships = {code for lesson in lessons for code in lesson.groups}
+                for group in conn.execute("SELECT unn_id FROM groups WHERE unn_code = ANY(%s)", (list(memberships),)):
+                    request_week(conn, "group", group["unn_id"], week)
+                finish_week(conn, kind, identifier, week, True)
+        else:
+            lessons = source.group_week(week, identifier, target["unn_code"])
+            with conn.transaction():
+                reconcile(conn, target, week, lessons, cached_teacher_events(conn, [item.id for item in lessons]))
+                finish_week(conn, kind, identifier, week, True)
+        LOG.info("UNN %s=%s week=%s lessons=%s", kind, identifier, week, len(lessons))
+    except (*NETWORK_ERRORS, psycopg.Error) as error:
+        finish_week(conn, kind, identifier, week, False)
+        LOG.warning(
+            "UNN %s=%s week=%s error=%s", kind, identifier, week,
+            error if isinstance(error, SourceError) else type(error).__name__,
+        )
+
+
+def enqueue_current_weeks(conn: psycopg.Connection):
+    week = monday(datetime.now(MOSCOW).date())
+    conn.execute(
+        """
+        INSERT INTO unn_weeks (kind, unn_id, week, requested_at)
+        SELECT bindings.kind, bindings.unn_id, weeks.week, now()
+        FROM (
+            SELECT 'teacher' AS kind, unn_id FROM users WHERE unn_id IS NOT NULL
+            UNION ALL
+            SELECT 'group', unn_id FROM groups WHERE unn_id IS NOT NULL
+        ) bindings CROSS JOIN (VALUES (%s), (%s)) AS weeks(week)
+        ON CONFLICT (kind, unn_id, week) DO UPDATE SET requested_at = now(), available_at = now(), failed_at = NULL
+        WHERE unn_weeks.requested_at IS NULL AND unn_weeks.available_at <= now()
+        """,
+        (week, week + timedelta(days=7)),
+    )
+
+
 def sync(conn: psycopg.Connection, source: UnnSchedule, first_week: date, weeks: int) -> bool:
     groups = bound_groups(conn)
     teachers = conn.execute("SELECT id, unn_id FROM users WHERE unn_id IS NOT NULL ORDER BY unn_id").fetchall()
@@ -150,6 +257,7 @@ def sync(conn: psycopg.Connection, source: UnnSchedule, first_week: date, weeks:
                 identifier = teacher["unn_id"]
                 lessons = source.teacher_lessons(week, identifier)
                 reconcile_teacher(conn, teacher, week, lessons)
+                finish_week(conn, "teacher", identifier, week, True)
                 teacher_events[identifier] = {lesson.id for lesson in lessons}
                 LOG.info("UNN teacher=%s week=%s lessons=%d", identifier, week, len(lessons))
             except (*NETWORK_ERRORS, psycopg.Error) as error:
@@ -167,6 +275,7 @@ def sync(conn: psycopg.Connection, source: UnnSchedule, first_week: date, weeks:
             try:
                 lessons = source.group_week(week, group["unn_id"], group["unn_code"])
                 changed, cancelled = reconcile(conn, group, week, lessons, teacher_events)
+                finish_week(conn, "group", group["unn_id"], week, True)
                 LOG.info(
                     "UNN group=%s week=%s lessons=%d updated=%d cancelled=%d",
                     group["unn_code"], week, len(lessons), changed, cancelled,
@@ -242,10 +351,12 @@ def main():
     building.add_argument("source_name")
     once = commands.add_parser("sync")
     once.add_argument("--date", type=date.fromisoformat)
-    once.add_argument("--weeks", type=int, choices=range(1, 5), default=2)
+    once.add_argument("--weeks", type=int, default=2, metavar="1–52")
     worker = commands.add_parser("worker")
     worker.add_argument("--interval", type=int, default=1800)
     args = parser.parse_args()
+    if args.command == "sync" and not 1 <= args.weeks <= 52:
+        parser.error("--weeks must be between 1 and 52")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     source = UnnSchedule()
@@ -260,13 +371,20 @@ def main():
         if args.command == "worker":
             if args.interval < 300:
                 parser.error("worker interval must be at least 300 seconds")
+            next_horizon = 0.0
             while True:
                 try:
                     with psycopg.connect(dsn, row_factory=dict_row, autocommit=True, connect_timeout=5) as conn:
-                        sync(conn, source, monday(datetime.now(MOSCOW).date()), 2)
+                        if monotonic() >= next_horizon:
+                            enqueue_current_weeks(conn)
+                            next_horizon = monotonic() + args.interval
+                        job = claim_week(conn)
+                        if job:
+                            import_requested_week(conn, source, job)
                 except psycopg.Error as error:
                     LOG.warning("UNN worker database failure error=%s", type(error).__name__)
-                sleep(args.interval)
+                    job = None
+                sleep(REQUEST_PAUSE if job else 2)
         else:
             with psycopg.connect(dsn, row_factory=dict_row, autocommit=True, connect_timeout=5) as conn:
                 if args.command == "sync":

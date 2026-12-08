@@ -27,12 +27,14 @@ Page = Annotated[tuple[int, int], Depends(pagination)]
 def render_session(request: Request, row: dict, now: datetime) -> SessionView:
     state = session_state(row["closed_at"], row["expires_at"], now)
     image = None
+    url = None
     if state == "ACTIVE":
         proof = QrProof(row["id"], row["qr_version"], to_micros(row["issued_at"]), to_micros(row["expires_at"]))
         token = sign_qr(proof, request.app.state.settings.qr_key)
         origin = request.app.state.settings.public_base_url or str(request.base_url).rstrip("/")
-        image = qr_image(f"{origin}/check-in#code={token}")
-    return SessionView.model_validate({**row, "state": state, "qr_image": image, "server_time": now})
+        url = f"{origin}/check-in#code={token}"
+        image = qr_image(url)
+    return SessionView.model_validate({**row, "state": state, "qr_image": image, "check_in_url": url, "server_time": now})
 
 
 @router.post("/sessions", tags=["sessions"], status_code=201, responses={200: {"model": SessionView}})

@@ -1,10 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   CalendarDays, ChevronRight, ClipboardList, Clock3, LogOut,
   MapPin, Pencil, Plus, RefreshCw, ScanLine, Users,
 } from 'lucide-react'
 import {
-  type Lesson, type RosterMark, type Session, type User, methodLabel, moscowDate, readPage, statusLabel, timeLabel,
+  type Lesson, type RosterMark, type Session, type User, methodLabel, moscowDate, readPage, readSchedule, statusLabel, timeLabel,
 } from '@attendance/shared'
 import { Brand, ErrorNotice, messageOf } from './App'
 import { authorized } from './auth'
@@ -16,14 +16,16 @@ import { lessonDay, ScheduleDates, scheduleDateLabel, schedulePath } from './Sch
 const sessionLabels = { ACTIVE: 'Регистрация открыта', EXPIRED: 'Срок истёк', CLOSED: 'Завершено' } as const
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('')
 
-function LessonList({ lessons, selected, onSelect, weekly }: {
+function LessonList({ lessons, selected, onSelect, onEdit, onQr, weekly }: {
   lessons: Lesson[]
   selected: string | null
   onSelect: (id: string) => void
+  onEdit?: (lesson: Lesson) => void
+  onQr?: (lesson: Lesson) => void
   weekly: boolean
 }) {
   return <ul className="lesson-list">{lessons.map(lesson =>
-    <li key={lesson.id}>
+    <li key={lesson.id} className="teacher-lesson">
       <button className={`lesson ${selected === lesson.id ? 'chosen' : ''}`} aria-pressed={selected === lesson.id}
         onClick={() => onSelect(lesson.id)}>
         <div className="lesson-time">
@@ -41,6 +43,14 @@ function LessonList({ lessons, selected, onSelect, weekly }: {
         </span>
         <ChevronRight className="lesson-chevron" size={19} />
       </button>
+      {onQr && <div className="lesson-actions">
+        {!lesson.session_id && onEdit && <button className="button secondary" onClick={() => onEdit(lesson)}>
+          <Pencil size={15} />Изменить занятие
+        </button>}
+        <button className="button secondary" onClick={() => onQr(lesson)}>
+          <ScanLine size={15} />QR-код
+        </button>
+      </div>}
     </li>)}</ul>
 }
 
@@ -53,6 +63,8 @@ export function Dashboard({ user, themeControl, onLogout }: {
   const [day, setDay] = useState(moscowDate)
   const [weekly, setWeekly] = useState(true)
   const [editor, setEditor] = useState<{ lesson: Lesson | null } | null>(null)
+  const [qrTarget, setQrTarget] = useState<{ id: string } | null>(null)
+  const sessionPanel = useRef<HTMLElement>(null)
   const [lessons, setLessons] = useState<Lesson[]>([])
   const [selection, setSelection] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -60,6 +72,7 @@ export function Dashboard({ user, themeControl, onLogout }: {
   const [reload, setReload] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [sourceMessage, setSourceMessage] = useState('')
   const [logoutBusy, setLogoutBusy] = useState(false)
   const path = schedulePath(day, weekly)
 
@@ -67,7 +80,8 @@ export function Dashboard({ user, themeControl, onLogout }: {
     let ignore = false
     setLoaded(false)
     setError('')
-    void readPage<Lesson>(authorized, path).then(data => {
+    setSourceMessage('')
+    void readSchedule(authorized, path, () => !ignore, setSourceMessage).then(data => {
       if (ignore) return
       setLessons(data)
       setHasMore(data.length === 50)
@@ -84,6 +98,12 @@ export function Dashboard({ user, themeControl, onLogout }: {
 
   const visible = tab === 'schedule' ? lessons : lessons.filter(lesson => lesson.session_id)
   const lesson = visible.find(item => item.id === selection) ?? visible[0]
+  useEffect(() => {
+    if (!qrTarget || qrTarget.id !== lesson?.id || !loaded || !sessionPanel.current) return
+    sessionPanel.current.focus({ preventScroll: true })
+    sessionPanel.current.scrollIntoView({ block: 'nearest' })
+    setQrTarget(null)
+  }, [qrTarget, lesson?.id, loaded])
   const updateSession = (session: Session) => setLessons(data => data.map(item =>
     item.id === session.schedule_id ? { ...item, session_id: session.id, session_state: session.state } : item,
   ))
@@ -154,17 +174,18 @@ export function Dashboard({ user, themeControl, onLogout }: {
             </div>
             {tab === 'schedule' && <div className="schedule-actions">
               <button className="button secondary" onClick={() => setEditor({ lesson: null })}><Plus size={16} />Добавить занятие</button>
-              {loaded && lesson && !lesson.session_id && <button className="button secondary"
-                onClick={() => setEditor({ lesson })}><Pencil size={16} />Изменить занятие</button>}
             </div>}
-            {!loaded ? <p className="empty-inline">Загружаем расписание…</p> : visible.length ? (
-              <LessonList lessons={visible} selected={lesson?.id ?? null} onSelect={setSelection} weekly={weekly} />
-            ) : <div className="empty-state"><CalendarDays size={30} /><h3>{tab === 'schedule' ? 'Занятий нет' : 'Сессий пока нет'}</h3>
+            {sourceMessage && <p className="empty-inline" role="status">{sourceMessage}</p>}
+            {!loaded ? <p className="empty-inline" role="status">Загружаем расписание…</p> : visible.length ? (
+              <LessonList lessons={visible} selected={lesson?.id ?? null} onSelect={setSelection} weekly={weekly}
+                onEdit={tab === 'schedule' ? lesson => setEditor({ lesson }) : undefined}
+                onQr={tab === 'schedule' ? lesson => { setSelection(lesson.id); setQrTarget({ id: lesson.id }) } : undefined} />
+            ) : !sourceMessage && <div className="empty-state"><CalendarDays size={30} /><h3>{tab === 'schedule' ? 'Занятий нет' : 'Сессий пока нет'}</h3>
               <p>Выберите другую дату.</p></div>}
             {loaded && hasMore && <button className="button secondary more" disabled={busy} onClick={() => void loadMore()}>Ещё занятия</button>}
           </section>
           {loaded && lesson && tab === 'schedule'
-            ? <SessionPanel key={lesson.id} lesson={lesson} onUpdate={updateSession} />
+            ? <SessionPanel key={lesson.id} panelRef={sessionPanel} lesson={lesson} onUpdate={updateSession} />
             : loaded && lesson?.session_id
               ? <div className="side-panel"><Roster key={lesson.session_id} sessionId={lesson.session_id} /></div>
               : <section className="panel empty-state side-panel"><ScanLine size={30} /><h2>Сессия занятия</h2><p>Выберите занятие в расписании.</p></section>}

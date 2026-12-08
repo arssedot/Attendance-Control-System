@@ -113,6 +113,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             """
             SELECT to_regclass('public.attendance') IS NOT NULL
                    AND to_regclass('public.attendance_geolocations') IS NOT NULL
+                   AND to_regclass('public.unn_weeks') IS NOT NULL
                    AND EXISTS (
                        SELECT 1 FROM information_schema.columns
                        WHERE table_schema = 'public' AND table_name = 'schedule' AND column_name = 'teacher_managed'

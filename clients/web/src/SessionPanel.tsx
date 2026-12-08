@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Clock3, Expand, ScanLine, X } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { Clock3, Copy, Expand, ScanLine, X } from 'lucide-react'
 import { type Lesson, type Session, timeLabel } from '@attendance/shared'
 import { ErrorNotice, messageOf } from './App'
 import { authorized } from './auth'
@@ -21,7 +21,9 @@ function countdown(seconds: number) {
   return `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`
 }
 
-export function SessionPanel({ lesson, onUpdate }: { lesson: Lesson; onUpdate: (session: Session) => void }) {
+export function SessionPanel({ lesson, onUpdate, panelRef }: {
+  lesson: Lesson; onUpdate: (session: Session) => void; panelRef: RefObject<HTMLElement | null>
+}) {
   const [session, setSession] = useState<Session | null>(null)
   const [ttl, setTtl] = useState(10)
   const [late, setLate] = useState(5)
@@ -29,11 +31,14 @@ export function SessionPanel({ lesson, onUpdate }: { lesson: Lesson; onUpdate: (
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
   const [confirmClose, setConfirmClose] = useState(false)
+  const [copyMessage, setCopyMessage] = useState('')
   const projector = useRef<HTMLDialogElement>(null)
   const remaining = useRemaining(session)
   const sessionId = lesson.session_id
   const start = lesson.starts_at
   const image = remaining > 0 ? session?.qr_image : null
+  const link = image ? session?.check_in_url : null
+  const localLink = link && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(link).hostname)
 
   useEffect(() => {
     if (!sessionId) return
@@ -56,6 +61,7 @@ export function SessionPanel({ lesson, onUpdate }: { lesson: Lesson; onUpdate: (
   async function save(close = false) {
     setBusy(true)
     setError('')
+    setCopyMessage('')
     const payload = { ttl_minutes: ttl, late_after_minutes: late }
     try {
       const data = session
@@ -81,10 +87,11 @@ export function SessionPanel({ lesson, onUpdate }: { lesson: Lesson; onUpdate: (
   }
 
   const mayUpdate = (!sessionId && lesson.group_id && lesson.geozone_configured) || session !== null
-  return <section className="panel session-panel" aria-busy={busy}>
+  return <section className="panel session-panel" aria-busy={busy} aria-label="QR-код и регистрация"
+    tabIndex={-1} ref={panelRef}>
     <div className="panel-heading">
       <div className="heading-icon"><ScanLine size={20} /></div>
-      <div><h2>Сессия занятия</h2><p>{lesson.subject}</p></div>
+      <div><h2>QR-код и регистрация</h2><p>{lesson.subject} · {lesson.group_name}</p></div>
       {image && <span className="badge positive end">Открыта</span>}
     </div>
     {error && <ErrorNotice message={error} />}
@@ -96,11 +103,28 @@ export function SessionPanel({ lesson, onUpdate }: { lesson: Lesson; onUpdate: (
         <span className="timer"><Clock3 size={17} />{countdown(remaining)}</span>
         <button className="button secondary" onClick={() => projector.current?.showModal()}><Expand size={16} />На экран</button>
       </div>
+      {link && <details className="qr-test">
+        <summary>Как проверить QR-код</summary>
+        <p>{localLink
+          ? 'Адрес localhost работает на этом компьютере. Откройте ссылку в приватном окне браузера.'
+          : 'Отсканируйте код камерой телефона или откройте ссылку в приватном окне браузера.'}</p>
+        <p>Войдите как студент этой группы и проверьте название пары. Для пробной отметки разрешите геолокацию в корпусе. Подтверждение появится в журнале занятия.</p>
+        <label className="field">Ссылка для студента<input value={link} readOnly onFocus={event => event.currentTarget.select()} /></label>
+        <button className="button secondary" onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(link)
+            setCopyMessage('Ссылка скопирована.')
+          } catch {
+            setCopyMessage('Выделите ссылку в поле и скопируйте вручную.')
+          }
+        }}><Copy size={16} />Скопировать ссылку</button>
+        {copyMessage && <p role="status">{copyMessage}</p>}
+      </details>}
     </div>}
     {!sessionId && <div className="session-preview"><ScanLine size={28} /><p>{!lesson.group_id
       ? 'Подключите учебную группу, чтобы открыть регистрацию.'
       : lesson.geozone_configured
-      ? 'QR-код появится после открытия регистрации.'
+      ? 'Укажите, сколько минут действует QR, и нажмите «Открыть регистрацию».'
       : 'Для корпуса занятия ещё не настроена геозона. Регистрация недоступна.'}</p></div>}
     {session && !image && <div className="session-preview"><Clock3 size={28} />
       <p>{session.state === 'CLOSED' ? 'Регистрация завершена.' : 'Срок регистрации истёк.'}</p>

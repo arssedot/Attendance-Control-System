@@ -8,11 +8,12 @@
 | POST /auth/refresh | Refresh JWT | `refresh_token` для mobile, пустой объект для web | Новая пара JWT по правилам выбранного клиента |
 | POST /auth/logout | Refresh JWT | Тот же формат, что для refresh | 204, отзыв сессии входа |
 | GET /schedule | Обе роли | `date` (день по Москве, по умолчанию сегодня), `days` (1–7), пагинация | Занятия роли с источником, признаком ручной правки, геозоной и состоянием сессии |
+| POST /schedule/import | Обе роли | `week` (дата в выбранной неделе) | Состояние импорта расписания учётной записи в ННГУ: `LOCAL`, `LOADING`, `READY`, `STALE` или `UNAVAILABLE` |
 | GET /schedule/options | Преподаватель | — | Списки групп и корпусов для формы занятия |
 | POST /schedule | Преподаватель | `subject`, `room`, `group_id`, `building_id`, `starts_at`, `ends_at` | 201 и добавленное занятие |
 | PATCH /schedule/{id} | Владелец | Те же поля. Для импортированной пары группа задана источником | Обновлённое занятие. 409 после выпуска первого QR |
 | POST /sessions | Преподаватель | `schedule_id`, `ttl_minutes`, `late_after_minutes`, `open_now` | 201 при создании, текущая сессия при повторе. `open_now: true` открывает сессию в выбранный момент вне зависимости от времени пары |
-| GET /sessions/{id} | Владелец | — | Сессия с `qr_image` в PNG data URI, когда регистрация открыта |
+| GET /sessions/{id} | Владелец | — | Сессия с `qr_image` в PNG data URI и `check_in_url`, когда регистрация открыта |
 | PATCH /sessions/{id} | Владелец | `ttl_minutes` и/или `late_after_minutes`, либо `close: true`. `renew: true` с `ttl_minutes` выпускает новый код, включая закрытые сессии | Обновлённая сессия с тем же журналом |
 | GET /sessions/{id}/attendance | Владелец | Пагинация | Отметки с именами, идентификаторами студентов и признаком `has_location` |
 | GET /sessions/{id}/attendance/{student_id}/location | Владелец | — | Координаты, погрешность в метрах и название корпуса. 404, если точка отсутствует |
