@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { X } from 'lucide-react'
 import { moscowDate, timeLabel, type Lesson } from '@attendance/shared'
 import { ErrorNotice, messageOf } from './App'
 import { authorized } from './auth'
@@ -64,7 +63,7 @@ export function LessonEditor({ lesson, day, onClose, onSave }: {
   }} aria-labelledby="editor-heading">
     <div className="panel-heading">
       <h2 id="editor-heading">{lesson ? 'Изменить занятие' : 'Добавить занятие'}</h2>
-      <button className="icon-button end" type="button" aria-label="Закрыть" disabled={busy} onClick={onClose}><X size={20} /></button>
+      <button className="button secondary end" type="button" disabled={busy} onClick={onClose}>Закрыть</button>
     </div>
     {error && <ErrorNotice message={error} />}
     {!options ? error ? <button className="button secondary" onClick={() => { setError(''); setRetry(value => value + 1) }}>

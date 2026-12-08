@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  ActivityIndicator, Alert, AppState, Linking, Modal, Pressable, ScrollView,
+  AccessibilityInfo, ActivityIndicator, Alert, Animated, AppState, Linking, Modal, Platform, Pressable, ScrollView,
   StatusBar, StyleSheet, Text, TextInput, View,
 } from 'react-native'
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
@@ -11,15 +11,16 @@ import { decode } from 'jpeg-js'
 import jsQR from 'jsqr'
 import {
   ApiError, type HistoryMark, type Lesson, type Mark, type QrPreview, type User,
-  attendanceQrToken, methodLabel, moscowCalendarDay, moscowDate, readPage, readSchedule, scheduleWeek,
+  attendanceQrToken, bestPosition, lessonsByDay, methodLabel, moscowCalendarDay, moscowDate, readPage, readSchedule, scheduleWeek,
   shiftMoscowDate, statusLabel, timeLabel,
 } from '@attendance/shared'
 import { authorized, restore, signIn, signOut } from './auth'
 
 const colors = {
-  background: '#f4f6fb', white: '#ffffff', text: '#1b2549', muted: '#4d5871',
-  line: '#dde4f0', accent: '#213b8a', accentSoft: '#e8eefc',
-  success: '#12614b', successSoft: '#dbf4e9', error: '#9a2940', errorSoft: '#fff0f3',
+  background: '#e7e5df', surface: '#f2f0ea', text: '#1b2549', muted: '#4d5871',
+  line: '#c3c6c8', accent: '#213b8a', accentSoft: '#dce2ed',
+  success: '#12614b', successSoft: '#e1e9e1', error: '#9a2940', errorSoft: '#eddfdf',
+  terminal: '#182332', terminalText: '#edece7', terminalMuted: '#b7c1ce', terminalAccent: '#c1d3f3',
 }
 const dayFormat = new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Europe/Moscow', day: 'numeric', month: 'long', weekday: 'long',
@@ -103,15 +104,40 @@ export default function App() {
 function LoginForm({ error, retry, onUser }: { error: string; retry?: () => void; onUser: (user: User) => void }) {
   const [login, setLogin] = useState('')
   const [password, setPassword] = useState('')
+  const [step, setStep] = useState<'login' | 'password'>('login')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState(error)
   const submitting = useRef(false)
+  const reduceMotion = useRef(true)
+  const [reveal] = useState(() => new Animated.Value(1))
+
+  useEffect(() => {
+    let active = true
+    void AccessibilityInfo.isReduceMotionEnabled().then(value => { if (active) reduceMotion.current = value })
+      .catch(() => {})
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', value => { reduceMotion.current = value })
+    return () => { active = false; subscription.remove() }
+  }, [])
+
+  useEffect(() => {
+    if (reduceMotion.current) return
+    reveal.setValue(0)
+    const animation = Animated.timing(reveal, { toValue: 1, duration: 180, useNativeDriver: true })
+    animation.start()
+    return () => { animation.stop(); reveal.setValue(1) }
+  }, [step, reveal])
 
   async function submit() {
-    if (submitting.current || !login.trim() || !password) return
+    if (submitting.current || !login.trim()) return
+    setFailure('')
+    if (step === 'login') {
+      setLogin(login.trim())
+      setStep('password')
+      return
+    }
+    if (!password) return
     submitting.current = true
     setBusy(true)
-    setFailure('')
     try {
       onUser((await signIn(login, password)).user)
     } catch (cause) {
@@ -124,18 +150,31 @@ function LoginForm({ error, retry, onUser }: { error: string; retry?: () => void
 
   return <ScrollView contentContainerStyle={styles.login} keyboardShouldPersistTaps="handled">
     <Text style={styles.brand}>Attendance</Text>
-    <View style={styles.card}>
-      <Text accessibilityRole="header" style={styles.title}>Вход студента</Text>
-      <Text style={styles.muted}>Отмечайтесь на занятиях по QR-коду или геолокации.</Text>
-      <Text style={styles.label}>Логин</Text>
-      <TextInput accessibilityLabel="Логин" style={styles.input} value={login} onChangeText={setLogin}
-        autoCapitalize="none" autoCorrect={false} autoComplete="username" maxLength={254} editable={!busy} />
-      <Text style={styles.label}>Пароль</Text>
-      <TextInput accessibilityLabel="Пароль" style={styles.input} value={password} onChangeText={setPassword}
-        secureTextEntry autoComplete="current-password" onSubmitEditing={() => void submit()} maxLength={256} editable={!busy} />
+    <View style={styles.terminal}>
+      <Text accessibilityRole="header" style={styles.terminalTitle}>Вход студента</Text>
+      <Text style={styles.terminalHint}>Используйте учётную запись Attendance.</Text>
+      <Animated.View style={{ opacity: reveal }} key={step}>
+        {step === 'password' && <Text style={styles.terminalHint}>Логин {login}</Text>}
+        <Text style={styles.terminalLabel}>{step === 'login' ? 'Логин' : 'Пароль'}</Text>
+        <View style={styles.terminalPrompt}>
+          <Text accessible={false} style={styles.terminalLabel}>&gt;</Text>
+          {step === 'login' ? <TextInput autoFocus accessibilityLabel="Логин" style={styles.terminalInput}
+            value={login} onChangeText={setLogin} autoCapitalize="none" autoCorrect={false}
+            autoComplete="username" maxLength={254} onSubmitEditing={() => void submit()} />
+            : <TextInput autoFocus accessibilityLabel="Пароль" style={styles.terminalInput}
+              value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password"
+              onSubmitEditing={() => void submit()} maxLength={256} editable={!busy} />}
+        </View>
+      </Animated.View>
       {failure ? <Notice>{failure}</Notice> : null}
       {retry && failure ? <Button secondary onPress={retry}>Восстановить вход</Button> : null}
-      <Button disabled={busy || !login.trim() || !password} onPress={() => void submit()}>{busy ? 'Входим…' : 'Войти'}</Button>
+      <Button disabled={busy || !login.trim() || (step === 'password' && !password)}
+        onPress={() => void submit()}>{step === 'login' ? 'Продолжить' : busy ? 'Входим…' : 'Войти'}</Button>
+      {step === 'password' && <Button secondary disabled={busy} onPress={() => {
+        setPassword('')
+        setFailure('')
+        setStep('login')
+      }}>Изменить логин</Button>}
     </View>
   </ScrollView>
 }
@@ -147,37 +186,23 @@ function settingsPrompt(resource: string) {
   ])
 }
 
-async function currentLocation() {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    return await Promise.race([
-      Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
-        mayShowUserSettingsDialog: false,
-      }).catch(() => {
-        throw new Error('Не удалось получить геопозицию. Проверьте настройки телефона и повторите попытку.')
-      }),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Телефон не смог определить координаты. Повторите попытку.')), 15_000)
-      }),
-    ])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-async function locationProof() {
+async function locationProof(maxAccuracy?: number | null) {
   const permission = await Location.requestForegroundPermissionsAsync()
   if (!permission.granted) {
     if (!permission.canAskAgain) settingsPrompt('геолокации')
     throw new Error('Для отметки разрешите доступ к геолокации.')
   }
   if (!(await Location.hasServicesEnabledAsync())) throw new Error('Включите геолокацию в настройках телефона.')
-  const { coords } = await currentLocation()
-  if (coords.accuracy === null || coords.accuracy <= 0) {
-    throw new Error('Телефон не сообщил точность координат. Повторите попытку.')
-  }
-  return { latitude: coords.latitude, longitude: coords.longitude, horizontal_accuracy: coords.accuracy }
+  return bestPosition(async report => {
+    const subscription = await Location.watchPositionAsync({
+      accuracy: Location.Accuracy.High, timeInterval: 750, distanceInterval: 0,
+    }, ({ coords }) => {
+      if (coords.accuracy !== null) {
+        report({ latitude: coords.latitude, longitude: coords.longitude, horizontal_accuracy: coords.accuracy })
+      }
+    })
+    return () => subscription.remove()
+  }, maxAccuracy)
 }
 
 function StudentHome({ user, onLogout, onExpired }: {
@@ -346,7 +371,7 @@ function StudentHome({ user, onLogout, onExpired }: {
     setScanError('')
     setScanStatus('Проверяем присутствие…')
     try {
-      const point = await locationProof()
+      const point = await locationProof(checkIn.lesson.max_accuracy_m)
       const result = await authorized<Mark>('/attendance/qr', {
         method: 'POST', body: { token: checkIn.token, ...point },
       })
@@ -410,7 +435,7 @@ function StudentHome({ user, onLogout, onExpired }: {
 
   function geo(lesson: Lesson) {
     return perform(async () => {
-      const point = await locationProof()
+      const point = await locationProof(lesson.max_accuracy_m)
       saved(await authorized<Mark>('/attendance/geo', {
         method: 'POST',
         body: { schedule_id: lesson.id, ...point },
@@ -457,7 +482,7 @@ function StudentHome({ user, onLogout, onExpired }: {
         <View style={styles.dateRow}>
           <Pressable accessibilityRole="button" accessibilityLabel="Предыдущая неделя" disabled={disabled}
             onPress={() => moveWeek(-1)} style={styles.dateButton}><Text style={styles.dateArrow}>‹</Text></Pressable>
-          <Text style={styles.date}>{weekFormat.format(moscowCalendarDay(week))} — {weekFormat.format(moscowCalendarDay(shiftMoscowDate(week, 6)))}</Text>
+          <Text style={styles.date}>{weekFormat.format(moscowCalendarDay(week))} - {weekFormat.format(moscowCalendarDay(shiftMoscowDate(week, 6)))}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Следующая неделя" disabled={disabled}
             onPress={() => moveWeek(1)} style={styles.dateButton}><Text style={styles.dateArrow}>›</Text></Pressable>
         </View>
@@ -481,8 +506,10 @@ function StudentHome({ user, onLogout, onExpired }: {
       {mark ? <Notice success>{`Отметка сохранена в ${timeLabel(mark.created_at)} · ${statusLabel(mark.status)}`}</Notice> : null}
       {loaded ? <Button secondary disabled={disabled} onPress={() => { resetPage(); setVersion(value => value + 1) }}>Обновить список</Button>
         : <ActivityIndicator accessibilityLabel="Загрузка" color={colors.accent} />}
-      {loaded && screen === 'schedule' && lessons.map(lesson => <View key={lesson.id} style={styles.card}>
-        <Text style={styles.lessonTime}>{dayFormat.format(new Date(lesson.starts_at))} · {timeLabel(lesson.starts_at)}–{timeLabel(lesson.ends_at)}</Text>
+      {loaded && screen === 'schedule' && lessonsByDay(lessons).map(([date, rows]) => <View key={date} style={styles.daySection}>
+        <Text accessibilityRole="header" style={styles.dayHeading}>{dayFormat.format(moscowCalendarDay(date))}</Text>
+        {rows.map(lesson => <View key={lesson.id} style={styles.card}>
+        <Text style={styles.lessonTime}>{timeLabel(lesson.starts_at)}–{timeLabel(lesson.ends_at)}</Text>
         <Text style={styles.subject}>{lesson.subject}</Text>
         <Text style={styles.muted}>{lesson.building_name}{lesson.room === '—' ? '' : ` · ауд. ${lesson.room}`}</Text>
         <Text style={styles.muted}>{lesson.teacher_name}</Text>
@@ -493,7 +520,7 @@ function StudentHome({ user, onLogout, onExpired }: {
           </>
             : <Text style={styles.muted}>{lesson.session_state ? 'Регистрация завершена' : lesson.geozone_configured
               ? 'Регистрация ещё не открыта' : 'Для корпуса ещё не настроена геозона'}</Text>}
-      </View>)}
+      </View>)}</View>)}
       {loaded && screen === 'history' && records.map(record => <View key={record.session_id} style={styles.card}>
         <Text style={styles.lessonTime}>{dayFormat.format(new Date(record.starts_at))}</Text>
         <Text style={styles.subject}>{record.subject}</Text>
@@ -553,17 +580,27 @@ const styles = StyleSheet.create({
   login: { flexGrow: 1, justifyContent: 'center', gap: 22, padding: 20 },
   content: { padding: 16, gap: 12 },
   brand: { color: colors.accent, fontSize: 22, fontWeight: '800', letterSpacing: -0.6 },
+  terminal: { backgroundColor: colors.terminal, padding: 20, gap: 12 },
+  terminalTitle: { color: colors.terminalText, fontSize: 23, fontWeight: '700',
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
+  terminalHint: { color: colors.terminalMuted, fontSize: 14, lineHeight: 20, marginBottom: 8 },
+  terminalLabel: { color: colors.terminalAccent, fontWeight: '600' },
+  terminalPrompt: { flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: 1, borderBottomColor: colors.terminalMuted },
+  terminalInput: { minHeight: 48, flex: 1, color: colors.terminalText, fontSize: 16,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
+  daySection: { gap: 8, borderTopColor: colors.line, borderTopWidth: 2 },
+  dayHeading: { color: colors.text, paddingVertical: 8, fontWeight: '700', fontSize: 15 },
   title: { color: colors.text, fontSize: 25, fontWeight: '800', letterSpacing: -0.7 },
   muted: { color: colors.muted, fontSize: 14, lineHeight: 20 },
-  card: { backgroundColor: colors.white, borderColor: colors.line, borderWidth: 1, borderRadius: 16, padding: 16, gap: 9 },
+  card: { backgroundColor: colors.surface, borderColor: colors.line, borderWidth: 1, padding: 16, gap: 9 },
   label: { color: colors.text, fontWeight: '700' },
-  input: { minHeight: 48, borderRadius: 9, borderColor: colors.line, borderWidth: 1, padding: 10, color: colors.text },
-  button: { minHeight: 48, paddingHorizontal: 12, paddingVertical: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent, borderRadius: 10 },
-  buttonText: { color: colors.white, fontSize: 15, fontWeight: '700', textAlign: 'center' },
+  input: { minHeight: 48, borderColor: colors.line, borderWidth: 1, padding: 10, color: colors.text },
+  button: { minHeight: 48, paddingHorizontal: 12, paddingVertical: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent },
+  buttonText: { color: colors.surface, fontSize: 15, fontWeight: '700', textAlign: 'center' },
   secondary: { backgroundColor: colors.accentSoft },
   secondaryText: { color: colors.accent },
   dimmed: { opacity: 0.6 },
-  notice: { backgroundColor: colors.errorSoft, padding: 12, borderRadius: 10 },
+  notice: { backgroundColor: colors.errorSoft, padding: 12 },
   noticeText: { color: colors.error, fontSize: 14, lineHeight: 20 },
   noticeSuccess: { backgroundColor: colors.successSoft },
   noticeSuccessText: { color: colors.success },
@@ -571,12 +608,12 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', gap: 8, paddingHorizontal: 16 },
   dateRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 5 },
   date: { flex: 1, textAlign: 'center', color: colors.muted, fontSize: 14, fontWeight: '600' },
-  dateButton: { minWidth: 45, minHeight: 45, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.white },
+  dateButton: { minWidth: 45, minHeight: 45, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
   dateArrow: { color: colors.accent, fontSize: 24, fontWeight: '700' },
   flex: { flex: 1 },
   lessonTime: { color: colors.accent, fontSize: 14, fontWeight: '700' },
   subject: { color: colors.text, fontSize: 17, fontWeight: '700' },
   marked: { color: colors.success, fontSize: 14, fontWeight: '700' },
   scanner: { flex: 1, backgroundColor: colors.background, padding: 16, gap: 12 },
-  camera: { flex: 1, backgroundColor: colors.text, borderRadius: 14, overflow: 'hidden' },
+  camera: { flex: 1, backgroundColor: colors.text, overflow: 'hidden' },
 })

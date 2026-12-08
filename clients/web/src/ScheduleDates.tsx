@@ -1,4 +1,3 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { moscowCalendarDay, moscowDate, scheduleWeek, shiftMoscowDate } from '@attendance/shared'
 
 const formatDay = new Intl.DateTimeFormat('ru-RU', {
@@ -31,11 +30,11 @@ export function ScheduleDates({ day, weekly, disabled, onDay, onWeekly }: {
   return <div className="date-controls">
     <div className="date-stepper" role="group" aria-label="Выбор даты">
       <button className="icon-button outline" onClick={() => onDay(shiftMoscowDate(day, weekly ? -7 : -1))}
-        disabled={disabled} aria-label={weekly ? 'Предыдущая неделя' : 'Предыдущий день'}><ChevronLeft size={18} /></button>
+        disabled={disabled} aria-label={weekly ? 'Предыдущая неделя' : 'Предыдущий день'}>‹</button>
       <input type="date" aria-label="Дата занятий" value={day} disabled={disabled} min="1970-01-01" max="9998-12-31"
         onChange={event => { if (event.target.value && event.target.validity.valid) onDay(event.target.value) }} />
       <button className="icon-button outline" onClick={() => onDay(shiftMoscowDate(day, weekly ? 7 : 1))}
-        disabled={disabled} aria-label={weekly ? 'Следующая неделя' : 'Следующий день'}><ChevronRight size={18} /></button>
+        disabled={disabled} aria-label={weekly ? 'Следующая неделя' : 'Следующий день'}>›</button>
     </div>
     <select aria-label="Период расписания" value={weekly ? 'week' : 'day'}
       disabled={disabled} onChange={event => onWeekly(event.target.value === 'week')}>

@@ -85,6 +85,7 @@ class Lesson(BaseModel):
     marked: bool
     source: Literal["LOCAL", "UNN"]
     geozone_configured: bool
+    max_accuracy_m: int | None = None
     group_id: UUID | None
     building_id: UUID | None
     teacher_managed: bool
@@ -150,6 +151,7 @@ class QrPreview(BaseModel):
     building_name: str
     room: str
     starts_at: datetime
+    max_accuracy_m: int | None = None
     mark: Mark | None
 
 

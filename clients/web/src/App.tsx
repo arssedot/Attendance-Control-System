@@ -1,14 +1,14 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowRight, Eye, EyeOff, Moon, ScanLine, Sun } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { ApiError, type User } from '@attendance/shared'
 import { login, logout, refresh } from './auth'
 import { Dashboard } from './Dashboard'
 import { StudentDashboard } from './StudentDashboard'
+import { CredentialsForm } from './CredentialsForm'
 
 type Theme = 'system' | 'light' | 'dark'
 
 export function Brand() {
-  return <div className="brand"><span className="brand-icon"><ScanLine size={22} /></span>Attendance</div>
+  return <div className="brand">Attendance</div>
 }
 
 export function ErrorNotice({ message }: { message: string }) {
@@ -45,7 +45,6 @@ export default function App() {
   }, [])
 
   const themeControl = <label className="theme-control" title="Оформление">
-    {theme === 'dark' ? <Moon size={16} /> : <Sun size={16} />}
     <select aria-label="Оформление" value={theme} onChange={event => setTheme(event.target.value as Theme)}>
       <option value="system">Системная</option>
       <option value="light">Светлая</option>
@@ -69,48 +68,16 @@ function LoginPage({ initialMessage, themeControl, onLogin }: {
   themeControl: React.ReactNode
   onLogin: (user: User) => void
 }) {
-  const [busy, setBusy] = useState(false)
-  const [visible, setVisible] = useState(false)
-  const [error, setError] = useState(initialMessage)
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    setBusy(true)
-    setError('')
-    try {
-      const result = await login(String(form.get('login')), String(form.get('password')))
-      onLogin(result.user)
-    } catch (cause) {
-      setError(messageOf(cause))
-    } finally {
-      setBusy(false)
-    }
-  }
-
   return <div className="login-page">
     <header className="login-header"><Brand />{themeControl}</header>
     <main className="login-main">
-      <form className="panel login-card" onSubmit={submit}>
-        <span className="login-symbol"><ScanLine size={28} /></span>
+      <section className="login-card terminal-card">
         <h1>Вход в кабинет</h1>
-        <p className="muted">Войдите под своей учётной записью, чтобы открыть расписание и посещаемость.</p>
-        <label className="field">Логин
-          <input name="login" autoComplete="username" placeholder="Введите логин" required maxLength={254} />
-        </label>
-        <label className="field">Пароль
-          <span className="password-field">
-            <input name="password" type={visible ? 'text' : 'password'} autoComplete="current-password"
-              placeholder="Введите пароль" required maxLength={256} />
-            <button className="icon-button" type="button" aria-label={visible ? 'Скрыть пароль' : 'Показать пароль'}
-              onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={18} /> : <Eye size={18} />}</button>
-          </span>
-        </label>
-        {error && <ErrorNotice message={error} />}
-        <button className="button primary" disabled={busy}>
-          {busy ? 'Входим…' : 'Войти'}<ArrowRight size={18} />
-        </button>
-      </form>
+        <p className="muted">Используйте учётную запись Attendance.</p>
+        <CredentialsForm initialMessage={initialMessage} onEnter={async (name, password) => {
+          onLogin((await login(name, password)).user)
+        }} />
+      </section>
     </main>
     <footer className="login-footer">Система учёта посещаемости</footer>
   </div>

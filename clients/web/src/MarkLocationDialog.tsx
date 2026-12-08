@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { MapPin, X } from 'lucide-react'
 import type { MarkLocation, RosterMark } from '@attendance/shared'
 import { ErrorNotice, messageOf } from './App'
 import { authorized } from './auth'
@@ -27,10 +26,9 @@ export function MarkLocationDialog({ row, onClose }: { row: RosterMark; onClose:
 
   return <dialog className="point-dialog" ref={dialog} onClose={onClose} aria-labelledby={titleId}>
     <div className="panel-heading">
-      <div className="heading-icon"><MapPin size={20} /></div>
       <div><h2 id={titleId}>Точка отметки</h2><p>{row.student_name}</p></div>
-      <button className="icon-button outline end" aria-label="Закрыть точку отметки"
-        onClick={() => dialog.current?.close()}><X size={19} /></button>
+      <button className="button secondary end" aria-label="Закрыть точку отметки"
+        onClick={() => dialog.current?.close()}>Закрыть</button>
     </div>
     {error ? <ErrorNotice message={error} /> : point ? <dl className="point-details">
       <div><dt>Широта</dt><dd>{coordinate.format(point.latitude)}°</dd></div>
