@@ -113,10 +113,12 @@ def test_qr_flow_is_idempotent_and_private(client, seeded_database):
     preview = client.post(route + "/preview", json={"token": token}, headers=student)
     assert preview.status_code == 200
     assert preview.json()["student_name"] == "Илья Соколов"
+    assert preview.json()["max_accuracy_m"] == 150
     assert preview.json()["mark"] is None
     assert client.get(f"{PREFIX}/student/attendance", headers=student).json() == []
-    first = client.post(route, json=payload, headers=student)
-    second = client.post(route, json=payload, headers=student)
+    measured = {**payload, "latitude": 56.29595, "horizontal_accuracy": 121}
+    first = client.post(route, json=measured, headers=student)
+    second = client.post(route, json=measured, headers=student)
     assert first.status_code == second.status_code == 200
     assert first.json() == second.json()
     assert first.json()["status"] == "PRESENT"
@@ -138,10 +140,12 @@ def test_geo_and_late_cutoff(client, seeded_database):
     lesson = current_lesson(client, teacher)
     session = open_lesson(client, teacher, lesson["id"], late_after_minutes=0)
     route = f"{PREFIX}/attendance/geo"
-    values = {**GEO, "schedule_id": lesson["id"]}
-    imprecise = client.post(route, json={**values, "horizontal_accuracy": 60}, headers=student)
+    assert lesson["max_accuracy_m"] == 150
+    values = {**GEO, "schedule_id": lesson["id"], "horizontal_accuracy": 150}
+    imprecise = client.post(route, json={**values, "horizontal_accuracy": 150.1}, headers=student)
     assert_error(imprecise, 422, "GEO_INACCURATE")
-    assert "60 м" in imprecise.json()["message"] and "50 м" in imprecise.json()["message"]
+    assert "151 м" in imprecise.json()["message"] and "150 м" in imprecise.json()["message"]
+    assert_error(client.post(route, json={**values, "latitude": 56.2964}, headers=student), 422, "GEO_OUTSIDE")
     assert_error(client.post(route, json={**values, "latitude": 56.30}, headers=student), 422, "GEO_OUTSIDE")
     assert_error(client.post(route, json={**values, "latitude": 94}, headers=student), 422, "VALIDATION_ERROR")
     result = client.post(route, json=values, headers=student)
@@ -161,7 +165,7 @@ def test_geo_and_late_cutoff(client, seeded_database):
     stored = client.get(location, headers=teacher)
     assert stored.status_code == 200
     assert stored.headers["cache-control"] == "no-store"
-    assert stored.json() == {**GEO, "building_name": "Учебный корпус 1"}
+    assert stored.json() == {**GEO, "horizontal_accuracy": 150, "building_name": "Учебный корпус 1"}
     with psycopg.connect(seeded_database) as conn:
         columns = conn.execute(
             "SELECT column_name FROM information_schema.columns WHERE table_name = 'attendance'"

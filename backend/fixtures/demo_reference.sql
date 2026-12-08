@@ -4,5 +4,5 @@ INSERT INTO groups (id, name) VALUES
 ON CONFLICT DO NOTHING;
 
 INSERT INTO buildings (id, name, latitude, longitude, radius_m, max_accuracy_m) VALUES
-    ('30000000-0000-0000-0000-000000000001', 'Учебный корпус 1', 56.2955, 43.9833, 120, 50)
+    ('30000000-0000-0000-0000-000000000001', 'Учебный корпус 1', 56.2955, 43.9833, 220, 150)
 ON CONFLICT DO NOTHING;

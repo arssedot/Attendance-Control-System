@@ -6,7 +6,7 @@ type Watch = (
 ) => (() => void) | Promise<() => void>
 
 export function bestPosition(watch: Watch, maxAccuracy: number | null | undefined): Promise<Coordinates> {
-  const target = maxAccuracy ?? 50
+  const target = maxAccuracy ?? 150
   return new Promise((resolve, reject) => {
     let best: Coordinates | undefined
     let stop: (() => void) | undefined

@@ -73,10 +73,10 @@ test('преподаватель открывает QR, студенты отм�
     const confirm = studentPage.getByRole('button', { name: 'Подтвердить присутствие' })
     await confirm.click()
     await expect(studentPage.getByRole('alert')).toContainText('геозоне корпуса')
-    await studentContext.setGeolocation({ latitude: 56.2955, longitude: 43.9833, accuracy: 150 })
+    await studentContext.setGeolocation({ latitude: 56.2955, longitude: 43.9833, accuracy: 180 })
     await confirm.click()
     await expect(studentPage.getByRole('button', { name: 'Уточняем геопозицию…' })).toBeDisabled()
-    await studentContext.setGeolocation({ latitude: 56.2955, longitude: 43.9833, accuracy: 8 })
+    await studentContext.setGeolocation({ latitude: 56.29595, longitude: 43.9833, accuracy: 121 })
     await expect(studentPage.getByRole('status')).toContainText('Отметка сохранена')
     if (process.env.QA_SCREENSHOTS) {
       await studentPage.screenshot({ path: 'test-results/student-check-in.png', fullPage: true })
