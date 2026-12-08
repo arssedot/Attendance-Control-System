@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { CalendarDays, ClipboardList, LogOut, MapPin, RefreshCw } from 'lucide-react'
 import {
   type HistoryMark, type Lesson, type Mark, type User, methodLabel, moscowDate, readPage, readSchedule, statusLabel, timeLabel,
 } from '@attendance/shared'
@@ -7,6 +6,7 @@ import { Brand, ErrorNotice, messageOf } from './App'
 import { authorized } from './auth'
 import { currentPosition } from './geolocation'
 import { lessonDay, ScheduleDates, scheduleDateLabel, schedulePath } from './ScheduleDates'
+import { ScheduleDays } from './ScheduleDays'
 
 export function StudentDashboard({ user, themeControl, onLogout }: {
   user: User
@@ -71,7 +71,7 @@ export function StudentDashboard({ user, themeControl, onLogout }: {
   }
 
   async function register(lesson: Lesson) {
-    const point = await currentPosition()
+    const point = await currentPosition(lesson.max_accuracy_m)
     const mark = await authorized<Mark>('/attendance/geo', {
       method: 'POST', body: { schedule_id: lesson.id, ...point },
     })
@@ -85,13 +85,13 @@ export function StudentDashboard({ user, themeControl, onLogout }: {
       <nav aria-label="Кабинет студента">
         <button className={tab === 'schedule' ? 'nav-item active' : 'nav-item'} disabled={pending}
           aria-current={tab === 'schedule' ? 'page' : undefined}
-          onClick={() => setTab('schedule')}><CalendarDays size={19} />Расписание</button>
+          onClick={() => setTab('schedule')}>Расписание</button>
         <button className={tab === 'history' ? 'nav-item active' : 'nav-item'} disabled={pending}
           aria-current={tab === 'history' ? 'page' : undefined}
-          onClick={() => setTab('history')}><ClipboardList size={19} />История</button>
+          onClick={() => setTab('history')}>История</button>
       </nav>
       <div className="sidebar-footer">
-        <button className="nav-item" disabled={pending} onClick={() => void run(onLogout)}><LogOut size={19} />Выйти</button>
+        <button className="nav-item" disabled={pending} onClick={() => void run(onLogout)}>Выйти</button>
       </div>
     </aside>
     <div className="workspace">
@@ -110,32 +110,29 @@ export function StudentDashboard({ user, themeControl, onLogout }: {
         {notice && <p className="check-in-result" role="status">{notice}</p>}
         <section className="panel" aria-busy={!loaded || pending}>
           <div className="panel-heading">
-            <div className="heading-icon">{tab === 'schedule' ? <CalendarDays size={20} /> : <ClipboardList size={20} />}</div>
             {tab === 'schedule' ? <div><h2>Занятия</h2><p>{scheduleDateLabel(day, weekly)}
               {lessons.some(item => item.source === 'UNN') && <> · <a href="https://rasp.unn.ru/" target="_blank" rel="noreferrer">ННГУ</a></>}
             </p></div> : <h2>Отметки</h2>}
-            <button className="icon-button outline end" aria-label="Обновить" disabled={!loaded || pending}
-              onClick={() => setRevision(value => value + 1)}><RefreshCw size={17} /></button>
+            <button className="button secondary end" disabled={!loaded || pending}
+              onClick={() => setRevision(value => value + 1)}>Обновить</button>
           </div>
           {sourceMessage && <p className="empty-inline" role="status">{sourceMessage}</p>}
           {!loaded ? <p className="empty-inline" role="status">Загружаем…</p>
-            : tab === 'schedule' ? (lessons.length ? <ul className="lesson-list">
-              {lessons.map(lesson => <li className="lesson student-lesson" key={lesson.id}>
+            : tab === 'schedule' ? (lessons.length ? <ScheduleDays lessons={lessons} weekly={weekly}
+              renderLesson={lesson => <li className="lesson student-lesson" key={lesson.id}>
                 <div className="lesson-time">
-                  {weekly && <span>{lessonDay.format(new Date(lesson.starts_at))}</span>}
                   <strong>{timeLabel(lesson.starts_at)}</strong><span>{timeLabel(lesson.ends_at)}</span>
                 </div>
                 <div className="lesson-body">
                   <strong>{lesson.subject}</strong>
                   <span className="lesson-meta">{lesson.teacher_name} · {lesson.group_name}</span>
-                  <span className="lesson-meta"><MapPin size={14} />{lesson.building_name}
+                  <span className="lesson-meta">{lesson.building_name}
                     {lesson.room === '—' ? '' : `, ауд. ${lesson.room}`}</span>
                 </div>
                 {lesson.marked ? <span className="badge positive">Отметка сохранена</span>
                   : lesson.session_state === 'ACTIVE' && <button className="button secondary" disabled={pending}
                     onClick={() => void run(() => register(lesson))}>Отметиться по геолокации</button>}
-              </li>)}
-            </ul> : !sourceMessage && <p className="empty-inline">На выбранный период занятий нет.</p>)
+              </li>} /> : !sourceMessage && <p className="empty-inline">На выбранный период занятий нет.</p>)
               : (marks.length ? <ul className="lesson-list">
                 {marks.map(mark => <li className="lesson student-lesson" key={mark.session_id}>
                   <div className="lesson-time">

@@ -139,7 +139,9 @@ def test_geo_and_late_cutoff(client, seeded_database):
     session = open_lesson(client, teacher, lesson["id"], late_after_minutes=0)
     route = f"{PREFIX}/attendance/geo"
     values = {**GEO, "schedule_id": lesson["id"]}
-    assert_error(client.post(route, json={**values, "horizontal_accuracy": 60}, headers=student), 422, "GEO_INACCURATE")
+    imprecise = client.post(route, json={**values, "horizontal_accuracy": 60}, headers=student)
+    assert_error(imprecise, 422, "GEO_INACCURATE")
+    assert "60 м" in imprecise.json()["message"] and "50 м" in imprecise.json()["message"]
     assert_error(client.post(route, json={**values, "latitude": 56.30}, headers=student), 422, "GEO_OUTSIDE")
     assert_error(client.post(route, json={**values, "latitude": 94}, headers=student), 422, "VALIDATION_ERROR")
     result = client.post(route, json=values, headers=student)

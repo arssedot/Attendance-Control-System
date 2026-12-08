@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import jsQR from 'jsqr'
 import type { Lesson, Tokens } from '@attendance/shared'
 
@@ -11,12 +11,24 @@ async function student(request: APIRequestContext, login: string) {
   return { Authorization: `Bearer ${((await response.json()) as Tokens).access_token}` }
 }
 
+async function enter(page: Page, login: string) {
+  await expect(page.getByLabel('Пароль', { exact: true })).toHaveCount(0)
+  await page.getByLabel('Логин', { exact: true }).fill(login)
+  await page.getByRole('button', { name: 'Продолжить', exact: true }).click()
+  const field = page.getByLabel('Пароль', { exact: true })
+  await expect(field).toBeFocused()
+  await field.fill(password!)
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+}
+
 test('преподаватель открывает QR, студенты отмечаются двумя способами, список обновляется', async ({ page, request }) => {
   expect(password, 'Set DEMO_PASSWORD for the dedicated QA instance').toBeTruthy()
   await page.goto('/')
-  await page.getByLabel('Логин').fill('teacher')
-  await page.getByLabel('Пароль', { exact: true }).fill(password!)
-  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  if (process.env.QA_SCREENSHOTS) {
+    await expect(page.getByRole('heading', { name: 'Вход в кабинет' })).toBeVisible()
+    await page.screenshot({ path: 'test-results/terminal-login.png', fullPage: true, animations: 'disabled' })
+  }
+  await enter(page, 'teacher')
   await expect(page.getByRole('heading', { name: 'Расписание', exact: true })).toBeVisible()
   await page.locator('.teacher-lesson').filter({ hasText: 'Объектно-ориентированное проектирование' })
     .getByRole('button', { name: 'QR-код', exact: true }).click()
@@ -55,16 +67,16 @@ test('преподаватель открывает QR, студенты отм�
     const studentPage = await studentContext.newPage()
     await studentPage.goto(link.href)
     await expect(studentPage.getByRole('heading', { name: 'Подтверждение присутствия' })).toBeVisible()
-    await studentPage.getByLabel('Логин').fill('student')
-    await studentPage.getByLabel('Пароль').fill(password!)
-    await studentPage.getByRole('button', { name: 'Войти', exact: true }).click()
+    await enter(studentPage, 'student')
     await expect(studentPage.getByText('Илья Соколов')).toBeVisible()
     await expect(studentPage.getByRole('heading', { name: 'Объектно-ориентированное проектирование' })).toBeVisible()
     const confirm = studentPage.getByRole('button', { name: 'Подтвердить присутствие' })
     await confirm.click()
     await expect(studentPage.getByRole('alert')).toContainText('геозоне корпуса')
-    await studentContext.setGeolocation({ latitude: 56.2955, longitude: 43.9833, accuracy: 8 })
+    await studentContext.setGeolocation({ latitude: 56.2955, longitude: 43.9833, accuracy: 150 })
     await confirm.click()
+    await expect(studentPage.getByRole('button', { name: 'Уточняем геопозицию…' })).toBeDisabled()
+    await studentContext.setGeolocation({ latitude: 56.2955, longitude: 43.9833, accuracy: 8 })
     await expect(studentPage.getByRole('status')).toContainText('Отметка сохранена')
     if (process.env.QA_SCREENSHOTS) {
       await studentPage.screenshot({ path: 'test-results/student-check-in.png', fullPage: true })
@@ -120,9 +132,8 @@ test('преподаватель открывает QR, студенты отм�
 test('преподаватель добавляет и редактирует занятие, студент открывает расписание в браузере', async ({ page }) => {
   expect(password, 'Set DEMO_PASSWORD for the dedicated QA instance').toBeTruthy()
   await page.goto('/')
-  await page.getByLabel('Логин').fill('teacher')
-  await page.getByLabel('Пароль', { exact: true }).fill(password!)
-  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await enter(page, 'teacher')
+  await expect(page.locator('.schedule-day-heading time').first()).toBeVisible()
   await page.getByRole('button', { name: 'Добавить занятие' }).click()
   const editor = page.getByRole('dialog')
   await editor.getByLabel('Дисциплина').fill('Практика по расписанию')
@@ -136,11 +147,10 @@ test('преподаватель добавляет и редактирует з
   await editor.getByRole('button', { name: 'Сохранить занятие' }).click()
   await expect(page.getByRole('button', { name: /Практика по расписанию.*108/ })).toBeVisible()
   await page.getByRole('button', { name: 'Выйти' }).click()
-  await page.getByLabel('Логин').fill('student')
-  await page.getByLabel('Пароль', { exact: true }).fill(password!)
-  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await enter(page, 'student')
   await expect(page.getByRole('navigation', { name: 'Кабинет студента' })).toBeVisible()
   await expect(page.getByText('Практика по расписанию', { exact: true })).toBeVisible()
+  await expect(page.locator('.schedule-day-heading time').first()).toBeVisible()
   await expect(page.getByText(/ауд\. 108/)).toBeVisible()
   await page.setViewportSize({ width: 360, height: 800 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)

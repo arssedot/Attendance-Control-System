@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ApiError, attendanceQrToken, statusLabel, timeLabel, type Mark, type QrPreview, type User,
 } from '@attendance/shared'
 import { Brand, ErrorNotice, messageOf } from './App'
 import { authorized, login, logout, refresh } from './auth'
 import { currentPosition } from './geolocation'
+import { CredentialsForm } from './CredentialsForm'
 
 export function StudentCheckIn() {
   const [token] = useState(() => attendanceQrToken(new URLSearchParams(location.hash.slice(1)).get('code') ?? ''))
@@ -45,23 +46,10 @@ export function StudentCheckIn() {
     return () => { mounted = false }
   }, [user, token, retry])
 
-  async function enter(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (submitting.current) return
-    const fields = new FormData(event.currentTarget)
-    submitting.current = true
-    setBusy(true)
-    setError('')
-    try {
-      const result = await login(String(fields.get('login')), String(fields.get('password')))
-      if (result.user.role !== 'ROLE_STUDENT') throw new Error('Войдите под учётной записью студента.')
-      setUser(result.user)
-    } catch (cause) {
-      setError(messageOf(cause))
-    } finally {
-      submitting.current = false
-      setBusy(false)
-    }
+  async function enter(name: string, password: string) {
+    const result = await login(name, password)
+    if (result.user.role !== 'ROLE_STUDENT') throw new Error('Войдите под учётной записью студента.')
+    setUser(result.user)
   }
 
   async function confirm() {
@@ -70,7 +58,7 @@ export function StudentCheckIn() {
     setBusy(true)
     setError('')
     try {
-      const point = await currentPosition()
+      const point = await currentPosition(preview?.max_accuracy_m)
       setMark(await authorized<Mark>('/attendance/qr', { method: 'POST', body: { token, ...point } }))
     } catch (cause) {
       setError(messageOf(cause))
@@ -99,18 +87,14 @@ export function StudentCheckIn() {
   return <div className="login-page">
     <header className="login-header"><Brand /></header>
     <main className="login-main">
-      <section className="panel login-card check-in-card">
+      <section className={`panel login-card check-in-card${token && !user ? ' terminal-card' : ''}`}>
         <h1>Подтверждение присутствия</h1>
         {!token ? <ErrorNotice message="Откройте QR-код занятия с экрана преподавателя." />
           : loading ? <p role="status" className="muted">Подключаемся…</p>
-            : !user ? <form onSubmit={enter}>
+            : !user ? <>
               <p className="muted">Войдите под своей учётной записью студента.</p>
-              <label className="field">Логин<input name="login" autoComplete="username" required maxLength={254} /></label>
-              <label className="field">Пароль<input name="password" type="password" autoComplete="current-password"
-                required maxLength={256} /></label>
-              {error && <ErrorNotice message={error} />}
-              <button className="button primary" disabled={busy}>{busy ? 'Входим…' : 'Войти'}</button>
-            </form> : <>
+              <CredentialsForm initialMessage={error} onEnter={enter} />
+            </> : <>
               <div className="check-in-identity"><strong>{user.display_name}</strong>
                 <button className="location-link" disabled={busy} onClick={() => void switchAccount()}>Сменить аккаунт</button>
               </div>
@@ -122,7 +106,7 @@ export function StudentCheckIn() {
                 : preview ? <>
                   <p className="muted">Для подтверждения браузер запросит геолокацию. Сервер проверит, что телефон находится в геозоне корпуса.</p>
                   <button className="button primary" disabled={busy} onClick={() => void confirm()}>
-                    {busy ? 'Проверяем присутствие…' : 'Подтвердить присутствие'}
+                    {busy ? 'Уточняем геопозицию…' : 'Подтвердить присутствие'}
                   </button>
                 </> : error ? <button className="button secondary" onClick={() => setRetry(value => value + 1)}>Повторить загрузку</button>
                   : <p role="status" className="muted">Проверяем занятие…</p>}

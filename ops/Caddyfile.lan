@@ -1,0 +1,5 @@
+{
+	default_sni {$ATTENDANCE_LAN_IP}
+}
+
+import /etc/caddy/attendance-base.caddy

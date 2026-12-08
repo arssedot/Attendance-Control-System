@@ -1,3 +1,4 @@
+from math import ceil
 from uuid import UUID
 
 from fastapi import APIRouter, Request
@@ -61,7 +62,11 @@ def register(conn: Db, user: dict, row: dict, point: Coordinates, qr: QrProof | 
         return Mark.model_validate({**previous, "schedule_id": row["schedule_id"]})
     now = registration_time(conn, row, qr)
     if point.horizontal_accuracy > row["max_accuracy_m"]:
-        fail(422, "GEO_INACCURATE", "Точность геолокации слишком низкая. Повторите попытку у окна.")
+        fail(
+            422, "GEO_INACCURATE",
+            f"Погрешность {ceil(point.horizontal_accuracy)} м, допустимо до {row['max_accuracy_m']} м. "
+            "Включите точную геопозицию для браузера или Attendance и повторите на телефоне ближе к окну.",
+        )
     distance = distance_m(point.latitude, point.longitude, row["latitude"], row["longitude"])
     if distance + point.horizontal_accuracy > row["radius_m"]:
         fail(422, "GEO_OUTSIDE", "Не удалось подтвердить ваше присутствие в геозоне корпуса.")

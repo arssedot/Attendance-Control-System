@@ -1,0 +1,14 @@
+# Optional HTTPS access from a phone on the same local network.
+services:
+  app:
+    environment:
+      PUBLIC_BASE_URL: https://${ATTENDANCE_LAN_IP:?Set the local IPv4 address}:${ATTENDANCE_LAN_PORT:-8443}
+  caddy:
+    environment:
+      ATTENDANCE_HOST: "localhost, ${ATTENDANCE_LAN_IP:?Set the local IPv4 address}"
+      ATTENDANCE_LAN_IP: "${ATTENDANCE_LAN_IP:?Set the local IPv4 address}"
+    ports:
+      - "${ATTENDANCE_LAN_IP:?Set the local IPv4 address}:${ATTENDANCE_LAN_PORT:-8443}:443"
+    volumes:
+      - ./ops/Caddyfile.lan:/etc/caddy/Caddyfile:ro
+      - ./ops/Caddyfile:/etc/caddy/attendance-base.caddy:ro

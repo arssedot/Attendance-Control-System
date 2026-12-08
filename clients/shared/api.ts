@@ -1,3 +1,5 @@
+export { bestPosition } from './location'
+
 export type Role = 'ROLE_TEACHER' | 'ROLE_STUDENT'
 export type SessionState = 'ACTIVE' | 'EXPIRED' | 'CLOSED'
 
@@ -29,6 +31,7 @@ export interface Lesson {
   marked: boolean
   source: 'LOCAL' | 'UNN'
   geozone_configured: boolean
+  max_accuracy_m?: number | null
   group_id: string | null
   building_id: string | null
   teacher_managed: boolean
@@ -67,6 +70,7 @@ export interface QrPreview {
   building_name: string
   room: string
   starts_at: string
+  max_accuracy_m?: number | null
   mark: Mark | null
 }
 
@@ -204,3 +208,14 @@ export function shiftMoscowDate(day: string, days: number) {
 }
 
 export const scheduleWeek = (day: string) => shiftMoscowDate(day, -((moscowCalendarDay(day).getUTCDay() + 6) % 7))
+
+export function lessonsByDay(lessons: Lesson[]) {
+  const days = new Map<string, Lesson[]>()
+  for (const lesson of lessons) {
+    const date = moscowDate(new Date(lesson.starts_at))
+    const rows = days.get(date)
+    if (rows) rows.push(lesson)
+    else days.set(date, [lesson])
+  }
+  return [...days]
+}

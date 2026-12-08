@@ -9,7 +9,6 @@
   },
   "dependencies": {
     "@attendance/shared": "1.0.0",
-    "lucide-react": "0.468.0",
     "react": "19.2.9",
     "react-dom": "19.2.9"
   },

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
-import { Clock3, Copy, Expand, ScanLine, X } from 'lucide-react'
 import { type Lesson, type Session, timeLabel } from '@attendance/shared'
 import { ErrorNotice, messageOf } from './App'
 import { authorized } from './auth'
@@ -90,7 +89,6 @@ export function SessionPanel({ lesson, onUpdate, panelRef }: {
   return <section className="panel session-panel" aria-busy={busy} aria-label="QR-код и регистрация"
     tabIndex={-1} ref={panelRef}>
     <div className="panel-heading">
-      <div className="heading-icon"><ScanLine size={20} /></div>
       <div><h2>QR-код и регистрация</h2><p>{lesson.subject} · {lesson.group_name}</p></div>
       {image && <span className="badge positive end">Открыта</span>}
     </div>
@@ -100,13 +98,13 @@ export function SessionPanel({ lesson, onUpdate, panelRef }: {
     {image && <div className="qr-area">
       <div className="qr-frame"><img alt="QR-код для отметки на занятии" src={image} width="212" height="212" /></div>
       <div className="qr-caption">
-        <span className="timer"><Clock3 size={17} />{countdown(remaining)}</span>
-        <button className="button secondary" onClick={() => projector.current?.showModal()}><Expand size={16} />На экран</button>
+        <span className="timer">{countdown(remaining)}</span>
+        <button className="button secondary" onClick={() => projector.current?.showModal()}>На экран</button>
       </div>
       {link && <details className="qr-test">
         <summary>Как проверить QR-код</summary>
         <p>{localLink
-          ? 'Адрес localhost работает на этом компьютере. Откройте ссылку в приватном окне браузера.'
+          ? 'Этот QR ведёт на localhost. На компьютере откройте ссылку в приватном окне. Для телефона выпустите QR с доступным телефону HTTPS-адресом Attendance в той же сети.'
           : 'Отсканируйте код камерой телефона или откройте ссылку в приватном окне браузера.'}</p>
         <p>Войдите как студент этой группы и проверьте название пары. Для пробной отметки разрешите геолокацию в корпусе. Подтверждение появится в журнале занятия.</p>
         <label className="field">Ссылка для студента<input value={link} readOnly onFocus={event => event.currentTarget.select()} /></label>
@@ -117,16 +115,16 @@ export function SessionPanel({ lesson, onUpdate, panelRef }: {
           } catch {
             setCopyMessage('Выделите ссылку в поле и скопируйте вручную.')
           }
-        }}><Copy size={16} />Скопировать ссылку</button>
+        }}>Скопировать ссылку</button>
         {copyMessage && <p role="status">{copyMessage}</p>}
       </details>}
     </div>}
-    {!sessionId && <div className="session-preview"><ScanLine size={28} /><p>{!lesson.group_id
+    {!sessionId && <div className="session-preview"><p>{!lesson.group_id
       ? 'Подключите учебную группу, чтобы открыть регистрацию.'
       : lesson.geozone_configured
       ? 'Укажите, сколько минут действует QR, и нажмите «Открыть регистрацию».'
       : 'Для корпуса занятия ещё не настроена геозона. Регистрация недоступна.'}</p></div>}
-    {session && !image && <div className="session-preview"><Clock3 size={28} />
+    {session && !image && <div className="session-preview">
       <p>{session.state === 'CLOSED' ? 'Регистрация завершена.' : 'Срок регистрации истёк.'}</p>
     </div>}
     {mayUpdate && <form className="session-form" onSubmit={submit}>
@@ -150,11 +148,11 @@ export function SessionPanel({ lesson, onUpdate, panelRef }: {
       </div>}
     </form>}
     <dialog className="projector" ref={projector} aria-label="QR-код на проекторе">
-      <button className="icon-button outline projector-close" aria-label="Закрыть показ" onClick={() => projector.current?.close()}><X size={24} /></button>
+      <button className="button secondary projector-close" onClick={() => projector.current?.close()}>Закрыть показ</button>
       <h2>{lesson.subject}</h2>
       <p>Группа {lesson.group_name} · до {session ? timeLabel(session.expires_at) : ''}</p>
       {image && <img alt="QR-код занятия для проектора" src={image} />}
-      <div className="timer"><Clock3 size={22} />{countdown(remaining)}</div>
+      <div className="timer">{countdown(remaining)}</div>
     </dialog>
   </section>
 }

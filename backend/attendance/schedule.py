@@ -23,6 +23,7 @@ LESSONS = """
            COALESCE(NULLIF(sc.unn_teacher_name, ''), u.display_name, 'Преподаватель не указан') AS teacher_name,
            CASE WHEN sc.unn_event_id IS NULL THEN 'LOCAL' ELSE 'UNN' END AS source,
            sc.building_id IS NOT NULL AS geozone_configured,
+           b.max_accuracy_m,
            se.id AS session_id, se.expires_at, se.closed_at, a.student_id IS NOT NULL AS marked
     FROM schedule sc
     LEFT JOIN buildings b ON b.id = sc.building_id

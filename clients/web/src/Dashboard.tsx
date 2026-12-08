@@ -1,9 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  CalendarDays, ChevronRight, ClipboardList, Clock3, LogOut,
-  MapPin, Pencil, Plus, RefreshCw, ScanLine, Users,
-} from 'lucide-react'
-import {
   type Lesson, type RosterMark, type Session, type User, methodLabel, moscowDate, readPage, readSchedule, statusLabel, timeLabel,
 } from '@attendance/shared'
 import { Brand, ErrorNotice, messageOf } from './App'
@@ -11,10 +7,10 @@ import { authorized } from './auth'
 import { SessionPanel } from './SessionPanel'
 import { MarkLocationDialog } from './MarkLocationDialog'
 import { LessonEditor } from './LessonEditor'
-import { lessonDay, ScheduleDates, scheduleDateLabel, schedulePath } from './ScheduleDates'
+import { ScheduleDates, scheduleDateLabel, schedulePath } from './ScheduleDates'
+import { ScheduleDays } from './ScheduleDays'
 
 const sessionLabels = { ACTIVE: 'Регистрация открыта', EXPIRED: 'Срок истёк', CLOSED: 'Завершено' } as const
-const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('')
 
 function LessonList({ lessons, selected, onSelect, onEdit, onQr, weekly }: {
   lessons: Lesson[]
@@ -24,34 +20,32 @@ function LessonList({ lessons, selected, onSelect, onEdit, onQr, weekly }: {
   onQr?: (lesson: Lesson) => void
   weekly: boolean
 }) {
-  return <ul className="lesson-list">{lessons.map(lesson =>
+  return <ScheduleDays lessons={lessons} weekly={weekly} renderLesson={lesson =>
     <li key={lesson.id} className="teacher-lesson">
       <button className={`lesson ${selected === lesson.id ? 'chosen' : ''}`} aria-pressed={selected === lesson.id}
         onClick={() => onSelect(lesson.id)}>
         <div className="lesson-time">
-          {weekly && <span>{lessonDay.format(new Date(lesson.starts_at))}</span>}
           <strong>{timeLabel(lesson.starts_at)}</strong><span>{timeLabel(lesson.ends_at)}</span>
         </div>
         <div className="lesson-body">
           <strong>{lesson.subject}</strong>
-          <span className="lesson-meta"><Users size={14} />{lesson.group_name}<span>·</span><MapPin size={14} />
+          <span className="lesson-meta">{lesson.group_name}<span>·</span>
             {lesson.building_name}{lesson.room === '—' ? '' : `, ауд. ${lesson.room}`}</span>
           {lesson.teacher_managed && <span className="lesson-meta">{lesson.source === 'UNN' ? 'Изменено в Attendance' : 'Добавлено вручную'}</span>}
         </div>
         <span className={`badge ${lesson.session_state === 'ACTIVE' ? 'positive' : ''}`}>
           {lesson.session_state ? sessionLabels[lesson.session_state] : 'По расписанию'}
         </span>
-        <ChevronRight className="lesson-chevron" size={19} />
       </button>
       {onQr && <div className="lesson-actions">
         {!lesson.session_id && onEdit && <button className="button secondary" onClick={() => onEdit(lesson)}>
-          <Pencil size={15} />Изменить занятие
+          Изменить занятие
         </button>}
         <button className="button secondary" onClick={() => onQr(lesson)}>
-          <ScanLine size={15} />QR-код
+          QR-код
         </button>
       </div>}
-    </li>)}</ul>
+    </li>} />
 }
 
 export function Dashboard({ user, themeControl, onLogout }: {
@@ -138,19 +132,19 @@ export function Dashboard({ user, themeControl, onLogout }: {
       <Brand />
       <nav aria-label="Кабинет преподавателя">
         <button className={tab === 'schedule' ? 'nav-item active' : 'nav-item'} aria-current={tab === 'schedule' ? 'page' : undefined}
-          onClick={() => setTab('schedule')}><CalendarDays size={19} />Расписание</button>
+          onClick={() => setTab('schedule')}>Расписание</button>
         <button className={tab === 'attendance' ? 'nav-item active' : 'nav-item'} aria-current={tab === 'attendance' ? 'page' : undefined}
-          onClick={() => setTab('attendance')}><ClipboardList size={19} />Посещаемость</button>
+          onClick={() => setTab('attendance')}>Посещаемость</button>
       </nav>
       <div className="sidebar-footer">
-        <button className="nav-item" onClick={() => void signOut()} disabled={logoutBusy}><LogOut size={19} />Выйти</button>
+        <button className="nav-item" onClick={() => void signOut()} disabled={logoutBusy}>Выйти</button>
       </div>
     </aside>
     <div className="workspace">
       <header className="topbar">
         <span className="topbar-label">Кабинет преподавателя</span>
         <div className="topbar-actions">{themeControl}
-          <span className="user-name">{user.display_name}</span><span className="avatar" aria-hidden="true">{initials(user.display_name)}</span>
+          <span className="user-name">{user.display_name}</span>
         </div>
       </header>
       <main className="content">
@@ -165,22 +159,21 @@ export function Dashboard({ user, themeControl, onLogout }: {
         <div className="dashboard-grid">
           <section className="panel schedule-panel" aria-label="Занятия за выбранный период" aria-busy={!loaded}>
             <div className="panel-heading">
-              <div className="heading-icon"><CalendarDays size={20} /></div>
               <div><h2>Занятия</h2><p>{scheduleDateLabel(day, weekly)}{visible.some(item => item.source === 'UNN') && <>
                 {' · '}<a href="https://rasp.unn.ru/" target="_blank" rel="noreferrer">ННГУ</a>
               </>}</p></div>
-              <button className="icon-button outline end" onClick={() => setReload(value => value + 1)} disabled={!loaded || busy}
-                aria-label="Обновить расписание"><RefreshCw size={17} /></button>
+              <button className="button secondary end" onClick={() => setReload(value => value + 1)} disabled={!loaded || busy}
+                aria-label="Обновить расписание">Обновить</button>
             </div>
             {tab === 'schedule' && <div className="schedule-actions">
-              <button className="button secondary" onClick={() => setEditor({ lesson: null })}><Plus size={16} />Добавить занятие</button>
+              <button className="button secondary" onClick={() => setEditor({ lesson: null })}>Добавить занятие</button>
             </div>}
             {sourceMessage && <p className="empty-inline" role="status">{sourceMessage}</p>}
             {!loaded ? <p className="empty-inline" role="status">Загружаем расписание…</p> : visible.length ? (
               <LessonList lessons={visible} selected={lesson?.id ?? null} onSelect={setSelection} weekly={weekly}
                 onEdit={tab === 'schedule' ? lesson => setEditor({ lesson }) : undefined}
                 onQr={tab === 'schedule' ? lesson => { setSelection(lesson.id); setQrTarget({ id: lesson.id }) } : undefined} />
-            ) : !sourceMessage && <div className="empty-state"><CalendarDays size={30} /><h3>{tab === 'schedule' ? 'Занятий нет' : 'Сессий пока нет'}</h3>
+            ) : !sourceMessage && <div className="empty-state"><h3>{tab === 'schedule' ? 'Занятий нет' : 'Сессий пока нет'}</h3>
               <p>Выберите другую дату.</p></div>}
             {loaded && hasMore && <button className="button secondary more" disabled={busy} onClick={() => void loadMore()}>Ещё занятия</button>}
           </section>
@@ -188,10 +181,10 @@ export function Dashboard({ user, themeControl, onLogout }: {
             ? <SessionPanel key={lesson.id} panelRef={sessionPanel} lesson={lesson} onUpdate={updateSession} />
             : loaded && lesson?.session_id
               ? <div className="side-panel"><Roster key={lesson.session_id} sessionId={lesson.session_id} /></div>
-              : <section className="panel empty-state side-panel"><ScanLine size={30} /><h2>Сессия занятия</h2><p>Выберите занятие в расписании.</p></section>}
+              : <section className="panel empty-state side-panel"><h2>Сессия занятия</h2><p>Выберите занятие в расписании.</p></section>}
           {loaded && lesson?.session_id && tab === 'schedule' && <Roster key={lesson.session_id} sessionId={lesson.session_id} />}
         </div>
-        <footer className="dashboard-footer"><Clock3 size={14} />Московское время</footer>
+        <footer className="dashboard-footer">Московское время</footer>
       </main>
     </div>
     {editor && <LessonEditor lesson={editor.lesson} day={day} onClose={() => setEditor(null)} onSave={saved => {
@@ -241,9 +234,8 @@ function Roster({ sessionId }: { sessionId: string }) {
 
   return <section className="panel roster" aria-busy={busy}>
     <div className="panel-heading">
-      <div className="heading-icon"><ClipboardList size={20} /></div>
       <div><h2>Отметки студентов</h2><p>{busy ? 'Обновляем список…' : `В списке: ${rows.length}`}</p></div>
-      <button className="button secondary end" disabled={busy} onClick={() => setRevision(value => value + 1)}><RefreshCw size={16} />Обновить</button>
+      <button className="button secondary end" disabled={busy} onClick={() => setRevision(value => value + 1)}>Обновить</button>
     </div>
     {error && <ErrorNotice message={error} />}
     {rows.length > 0 ? <div className="table-scroll"><table aria-label="Отметки студентов">
