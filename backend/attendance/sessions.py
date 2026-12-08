@@ -1,15 +1,14 @@
-from datetime import date, datetime, time, timedelta
+from datetime import datetime, timedelta
 from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 
-from .auth import CurrentUser, Teacher
-from .config import MOSCOW
+from .auth import Teacher
 from .db import Db, database_time
 from .domain import QrProof, qr_image, session_state, sign_qr, to_micros
 from .errors import fail, session_missing
-from .models import Lesson, MarkLocation, RosterMark, SessionCreate, SessionPatch, SessionView
+from .models import MarkLocation, RosterMark, SessionCreate, SessionPatch, SessionView
 
 router = APIRouter()
 SESSION_COLUMNS = "id, schedule_id, issued_at, expires_at, late_at, closed_at, qr_version"
@@ -36,55 +35,15 @@ def render_session(request: Request, row: dict, now: datetime) -> SessionView:
     return SessionView.model_validate({**row, "state": state, "qr_image": image, "server_time": now})
 
 
-@router.get("/schedule", tags=["schedule"])
-def schedule(
-    conn: Db, user: CurrentUser, page: Page,
-    day: Annotated[date | None, Query(alias="date")] = None,
-) -> list[Lesson]:
-    day = day or datetime.now(MOSCOW).date()
-    if not 1970 <= day.year <= 9998:
-        fail(422, "INVALID_DATE", "Дата выходит за допустимые границы.")
-    start = datetime.combine(day, time.min, MOSCOW)
-    end = start + timedelta(days=1)
-    owner_column = "sc.teacher_id" if user["role"] == "ROLE_TEACHER" else "sc.group_id"
-    owner_id = user["id"] if user["role"] == "ROLE_TEACHER" else user["group_id"]
-    now = database_time(conn)
-    rows = conn.execute(
-        f"""
-        SELECT sc.id, sc.subject, sc.room, sc.starts_at, sc.ends_at,
-               COALESCE(NULLIF(sc.unn_building_name, ''), b.name, 'Место не указано') AS building_name,
-               COALESCE(g.unn_code, g.name) AS group_name,
-               COALESCE(NULLIF(sc.unn_teacher_name, ''), u.display_name, 'Преподаватель не указан') AS teacher_name,
-               CASE WHEN sc.unn_event_id IS NULL THEN 'LOCAL' ELSE 'UNN' END AS source,
-               sc.building_id IS NOT NULL AS geozone_configured,
-               se.id AS session_id, se.expires_at, se.closed_at, a.student_id IS NOT NULL AS marked
-        FROM schedule sc
-        LEFT JOIN buildings b ON b.id = sc.building_id
-        JOIN groups g ON g.id = sc.group_id
-        LEFT JOIN users u ON u.id = sc.teacher_id
-        LEFT JOIN sessions se ON se.schedule_id = sc.id
-        LEFT JOIN attendance a ON a.session_id = se.id AND a.student_id = %s
-        WHERE {owner_column} = %s AND sc.starts_at >= %s AND sc.starts_at < %s
-          AND NOT sc.unn_cancelled AND (g.unn_id IS NULL OR sc.unn_event_id IS NOT NULL OR se.id IS NOT NULL)
-        ORDER BY sc.starts_at, sc.id LIMIT %s OFFSET %s
-        """,
-        (user["id"], owner_id, start, end, *page),
-    ).fetchall()
-    for row in rows:
-        row["session_state"] = (
-            session_state(row["closed_at"], row["expires_at"], now) if row["session_id"] else None
-        )
-    return [Lesson.model_validate(row) for row in rows]
-
-
 @router.post("/sessions", tags=["sessions"], status_code=201, responses={200: {"model": SessionView}})
 def open_session(
     payload: SessionCreate, user: Teacher, conn: Db, request: Request, response: Response,
 ) -> SessionView:
     lesson = conn.execute(
         """
-        SELECT sc.starts_at, sc.ends_at, sc.building_id, sc.unn_event_id, sc.unn_cancelled, g.unn_id
-        FROM schedule sc JOIN groups g ON g.id = sc.group_id
+        SELECT sc.starts_at, sc.ends_at, sc.group_id, sc.building_id, sc.unn_event_id,
+               sc.unn_cancelled, sc.teacher_managed, g.unn_id
+        FROM schedule sc LEFT JOIN groups g ON g.id = sc.group_id
         WHERE sc.id = %s AND sc.teacher_id = %s FOR UPDATE OF sc
         """,
         (payload.schedule_id, user["id"]),
@@ -98,12 +57,17 @@ def open_session(
     if existing:
         response.status_code = 200
         return render_session(request, existing, now)
-    if lesson["unn_cancelled"] or (lesson["unn_id"] is not None and lesson["unn_event_id"] is None):
+    if lesson["unn_cancelled"] or (
+        lesson["unn_id"] is not None and lesson["unn_event_id"] is None and not lesson["teacher_managed"]
+    ):
         fail(409, "SCHEDULE_UNAVAILABLE", "Занятие отсутствует в текущем расписании.")
+    if lesson["group_id"] is None:
+        fail(409, "GROUP_UNLINKED", "Для занятия ещё не подключена учебная группа.")
     if lesson["building_id"] is None:
         fail(409, "GEOZONE_UNCONFIGURED", "Для корпуса занятия ещё не настроена геозона.")
-    if not lesson["starts_at"] <= now < lesson["ends_at"]:
+    if not payload.open_now and not lesson["starts_at"] <= now < lesson["ends_at"]:
         fail(409, "OUTSIDE_LESSON", "Регистрацию можно открыть во время занятия.")
+    expires_at = now + timedelta(minutes=payload.ttl_minutes)
     row = conn.execute(
         f"""
         INSERT INTO sessions (id, schedule_id, issued_at, expires_at, late_at, qr_version)
@@ -111,7 +75,7 @@ def open_session(
         """,
         (
             uuid4(), payload.schedule_id, now,
-            min(now + timedelta(minutes=payload.ttl_minutes), lesson["ends_at"]),
+            expires_at if payload.open_now else min(expires_at, lesson["ends_at"]),
             lesson["starts_at"] + timedelta(minutes=payload.late_after_minutes), uuid4(),
         ),
     ).fetchone()
@@ -152,11 +116,13 @@ def update_session(
             (now, session_id),
         ).fetchone()
         return render_session(request, row, now)
-    if row["closed_at"] or now >= row["ends_at"]:
+    if not payload.renew and (row["closed_at"] or now >= row["ends_at"]):
         fail(409, "SESSION_CLOSED", "Регистрация завершена.")
     expires_at = row["expires_at"]
     if payload.ttl_minutes is not None:
-        expires_at = min(now + timedelta(minutes=payload.ttl_minutes), row["ends_at"])
+        expires_at = now + timedelta(minutes=payload.ttl_minutes)
+        if not payload.renew:
+            expires_at = min(expires_at, row["ends_at"])
     if expires_at <= now:
         fail(409, "SESSION_EXPIRED", "Срок истёк. Укажите новый интервал регистрации.")
     late_at = row["late_at"]
@@ -164,7 +130,7 @@ def update_session(
         late_at = row["starts_at"] + timedelta(minutes=payload.late_after_minutes)
     row = conn.execute(
         f"""
-        UPDATE sessions SET issued_at = %s, expires_at = %s, late_at = %s, qr_version = %s
+        UPDATE sessions SET issued_at = %s, expires_at = %s, late_at = %s, qr_version = %s, closed_at = NULL
         WHERE id = %s RETURNING {SESSION_COLUMNS}
         """,
         (now, expires_at, late_at, uuid4(), session_id),

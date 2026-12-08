@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import {
-  CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Clock3, LogOut,
-  MapPin, RefreshCw, ScanLine, Users,
+  CalendarDays, ChevronRight, ClipboardList, Clock3, LogOut,
+  MapPin, Pencil, Plus, RefreshCw, ScanLine, Users,
 } from 'lucide-react'
 import {
   type Lesson, type RosterMark, type Session, type User, methodLabel, moscowDate, readPage, statusLabel, timeLabel,
@@ -10,29 +10,31 @@ import { Brand, ErrorNotice, messageOf } from './App'
 import { authorized } from './auth'
 import { SessionPanel } from './SessionPanel'
 import { MarkLocationDialog } from './MarkLocationDialog'
+import { LessonEditor } from './LessonEditor'
+import { lessonDay, ScheduleDates, scheduleDateLabel, schedulePath } from './ScheduleDates'
 
 const sessionLabels = { ACTIVE: 'Регистрация открыта', EXPIRED: 'Срок истёк', CLOSED: 'Завершено' } as const
-const dayFormatter = new Intl.DateTimeFormat('ru-RU', {
-  day: 'numeric', month: 'long', weekday: 'long', timeZone: 'Europe/Moscow',
-})
-
-const currentDay = (day: string) => new Date(`${day}T12:00:00Z`)
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('')
 
-function LessonList({ lessons, selected, onSelect }: {
+function LessonList({ lessons, selected, onSelect, weekly }: {
   lessons: Lesson[]
   selected: string | null
   onSelect: (id: string) => void
+  weekly: boolean
 }) {
   return <ul className="lesson-list">{lessons.map(lesson =>
     <li key={lesson.id}>
       <button className={`lesson ${selected === lesson.id ? 'chosen' : ''}`} aria-pressed={selected === lesson.id}
         onClick={() => onSelect(lesson.id)}>
-        <div className="lesson-time"><strong>{timeLabel(lesson.starts_at)}</strong><span>{timeLabel(lesson.ends_at)}</span></div>
+        <div className="lesson-time">
+          {weekly && <span>{lessonDay.format(new Date(lesson.starts_at))}</span>}
+          <strong>{timeLabel(lesson.starts_at)}</strong><span>{timeLabel(lesson.ends_at)}</span>
+        </div>
         <div className="lesson-body">
           <strong>{lesson.subject}</strong>
           <span className="lesson-meta"><Users size={14} />{lesson.group_name}<span>·</span><MapPin size={14} />
             {lesson.building_name}{lesson.room === '—' ? '' : `, ауд. ${lesson.room}`}</span>
+          {lesson.teacher_managed && <span className="lesson-meta">{lesson.source === 'UNN' ? 'Изменено в Attendance' : 'Добавлено вручную'}</span>}
         </div>
         <span className={`badge ${lesson.session_state === 'ACTIVE' ? 'positive' : ''}`}>
           {lesson.session_state ? sessionLabels[lesson.session_state] : 'По расписанию'}
@@ -49,6 +51,8 @@ export function Dashboard({ user, themeControl, onLogout }: {
 }) {
   const [tab, setTab] = useState<'schedule' | 'attendance'>('schedule')
   const [day, setDay] = useState(moscowDate)
+  const [weekly, setWeekly] = useState(true)
+  const [editor, setEditor] = useState<{ lesson: Lesson | null } | null>(null)
   const [lessons, setLessons] = useState<Lesson[]>([])
   const [selection, setSelection] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -57,16 +61,18 @@ export function Dashboard({ user, themeControl, onLogout }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [logoutBusy, setLogoutBusy] = useState(false)
+  const path = schedulePath(day, weekly)
 
   useEffect(() => {
     let ignore = false
     setLoaded(false)
     setError('')
-    void readPage<Lesson>(authorized, `/schedule?date=${day}`).then(data => {
+    void readPage<Lesson>(authorized, path).then(data => {
       if (ignore) return
       setLessons(data)
       setHasMore(data.length === 50)
-      setSelection(id => data.some(lesson => lesson.id === id) ? id : data[0]?.id ?? null)
+      setSelection(id => data.some(lesson => lesson.id === id) ? id
+        : data.find(lesson => moscowDate(new Date(lesson.starts_at)) === day)?.id ?? data[0]?.id ?? null)
     }).catch(cause => {
       if (!ignore) {
         setError(messageOf(cause))
@@ -74,15 +80,10 @@ export function Dashboard({ user, themeControl, onLogout }: {
       }
     }).finally(() => { if (!ignore) setLoaded(true) })
     return () => { ignore = true }
-  }, [day, reload])
+  }, [day, path, reload])
 
   const visible = tab === 'schedule' ? lessons : lessons.filter(lesson => lesson.session_id)
   const lesson = visible.find(item => item.id === selection) ?? visible[0]
-  const offsetDay = (delta: number) => {
-    const next = currentDay(day)
-    next.setUTCDate(next.getUTCDate() + delta)
-    setDay(moscowDate(next))
-  }
   const updateSession = (session: Session) => setLessons(data => data.map(item =>
     item.id === session.schedule_id ? { ...item, session_id: session.id, session_state: session.state } : item,
   ))
@@ -91,7 +92,7 @@ export function Dashboard({ user, themeControl, onLogout }: {
     setBusy(true)
     setError('')
     try {
-      const next = await readPage<Lesson>(authorized, `/schedule?date=${day}`, lessons.length)
+      const next = await readPage<Lesson>(authorized, path, lessons.length)
       setLessons(data => [...data, ...next])
       setHasMore(next.length === 50)
     } catch (cause) {
@@ -138,25 +139,26 @@ export function Dashboard({ user, themeControl, onLogout }: {
             <h1>{tab === 'schedule' ? 'Расписание' : 'Посещаемость'}</h1>
             <p>{tab === 'schedule' ? 'Открывайте регистрацию на занятия и показывайте QR-код группе.' : 'Выберите занятие, чтобы посмотреть сохранённые отметки.'}</p>
           </div>
-          <div className="date-controls">
-            <button className="icon-button outline" onClick={() => offsetDay(-1)} disabled={busy} aria-label="Предыдущий день"><ChevronLeft size={18} /></button>
-            <input type="date" aria-label="Дата занятий" value={day} disabled={busy} min="1970-01-01" max="9998-12-31"
-              onChange={event => { if (event.target.value && event.target.validity.valid) setDay(event.target.value) }} />
-            <button className="icon-button outline" onClick={() => offsetDay(1)} disabled={busy} aria-label="Следующий день"><ChevronRight size={18} /></button>
-            <button className="button secondary" onClick={() => setDay(moscowDate())} disabled={busy || day === moscowDate()}>Сегодня</button>
-          </div>
+          <ScheduleDates day={day} weekly={weekly} disabled={busy} onDay={setDay} onWeekly={setWeekly} />
         </div>
         {error && <ErrorNotice message={error} />}
         <div className="dashboard-grid">
-          <section className="panel schedule-panel" aria-label="Занятия за выбранный день" aria-busy={!loaded}>
+          <section className="panel schedule-panel" aria-label="Занятия за выбранный период" aria-busy={!loaded}>
             <div className="panel-heading">
               <div className="heading-icon"><CalendarDays size={20} /></div>
-              <div><h2>Занятия</h2><p>{dayFormatter.format(currentDay(day))}{visible.some(item => item.source === 'UNN') ? ' · ННГУ' : ''}</p></div>
+              <div><h2>Занятия</h2><p>{scheduleDateLabel(day, weekly)}{visible.some(item => item.source === 'UNN') && <>
+                {' · '}<a href="https://rasp.unn.ru/" target="_blank" rel="noreferrer">ННГУ</a>
+              </>}</p></div>
               <button className="icon-button outline end" onClick={() => setReload(value => value + 1)} disabled={!loaded || busy}
                 aria-label="Обновить расписание"><RefreshCw size={17} /></button>
             </div>
+            {tab === 'schedule' && <div className="schedule-actions">
+              <button className="button secondary" onClick={() => setEditor({ lesson: null })}><Plus size={16} />Добавить занятие</button>
+              {loaded && lesson && !lesson.session_id && <button className="button secondary"
+                onClick={() => setEditor({ lesson })}><Pencil size={16} />Изменить занятие</button>}
+            </div>}
             {!loaded ? <p className="empty-inline">Загружаем расписание…</p> : visible.length ? (
-              <LessonList lessons={visible} selected={lesson?.id ?? null} onSelect={setSelection} />
+              <LessonList lessons={visible} selected={lesson?.id ?? null} onSelect={setSelection} weekly={weekly} />
             ) : <div className="empty-state"><CalendarDays size={30} /><h3>{tab === 'schedule' ? 'Занятий нет' : 'Сессий пока нет'}</h3>
               <p>Выберите другую дату.</p></div>}
             {loaded && hasMore && <button className="button secondary more" disabled={busy} onClick={() => void loadMore()}>Ещё занятия</button>}
@@ -171,6 +173,12 @@ export function Dashboard({ user, themeControl, onLogout }: {
         <footer className="dashboard-footer"><Clock3 size={14} />Московское время</footer>
       </main>
     </div>
+    {editor && <LessonEditor lesson={editor.lesson} day={day} onClose={() => setEditor(null)} onSave={saved => {
+      setEditor(null)
+      setDay(moscowDate(new Date(saved.starts_at)))
+      setSelection(saved.id)
+      setReload(value => value + 1)
+    }} />}
   </div>
 }
 

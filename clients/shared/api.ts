@@ -29,6 +29,9 @@ export interface Lesson {
   marked: boolean
   source: 'LOCAL' | 'UNN'
   geozone_configured: boolean
+  group_id: string | null
+  building_id: string | null
+  teacher_managed: boolean
 }
 
 export interface Session {

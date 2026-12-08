@@ -14,7 +14,7 @@ from psycopg.errors import LockNotAvailable, QueryCanceled
 from psycopg_pool import PoolTimeout, TooManyRequests
 from starlette.exceptions import HTTPException
 
-from . import auth, marks, sessions
+from . import auth, marks, schedule, sessions
 from .config import Settings
 from .db import Db, pool_for
 from .errors import fail
@@ -115,7 +115,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                    AND to_regclass('public.attendance_geolocations') IS NOT NULL
                    AND EXISTS (
                        SELECT 1 FROM information_schema.columns
-                       WHERE table_schema = 'public' AND table_name = 'schedule' AND column_name = 'unn_event_id'
+                       WHERE table_schema = 'public' AND table_name = 'schedule' AND column_name = 'teacher_managed'
                    ) AS schema_exists
             """
         ).fetchone()
@@ -127,7 +127,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         prefix="/api/v1",
         responses={status: {"model": ErrorResponse} for status in (401, 403, 404, 409, 422, 429, 503)},
     )
-    for router in (auth.router, sessions.router, marks.router):
+    for router in (auth.router, schedule.router, sessions.router, marks.router):
         api.include_router(router)
     app.include_router(api)
 

@@ -43,7 +43,10 @@ def test_university_parser_reads_json_and_moscow_times():
     lesson, = parse_week(html, PROVIDER_WEEK, CODE)
     assert (lesson.id, lesson.subject, lesson.building, lesson.room) == (5146, "Проект [A]", "Корпус № 4", "зал, 2 этаж")
     assert lesson.starts_at.isoformat() == "2026-11-18T09:00:00+03:00"
-    assert parse_week(html.replace(json.dumps(events[0]["resourceId"]), "null"), PROVIDER_WEEK, CODE) == [lesson]
+    assert lesson.groups == (CODE, "ТЕСТ-02")
+    assert parse_week(html.replace(json.dumps(events[0]["resourceId"]), "null"), PROVIDER_WEEK, CODE) == [
+        replace(lesson, groups=())
+    ]
     assert parse_week("<div><h5>Нет расписания</h5></div>", PROVIDER_WEEK, CODE) == []
     for malformed in (html.replace("2026-11-16", "2026-11-23"), html.replace("5146", "0"), "<html>502</html>"):
         with pytest.raises(SourceError):
@@ -91,8 +94,8 @@ def test_unn_sync_maps_verified_owners_and_preserves_sessions(client, seeded_dat
         assert marked.status_code == 200, marked.text
 
         class UnavailableUnn:
-            def teacher_week(self, *_):
-                return {901, 902}
+            def teacher_lessons(self, *_):
+                return [lesson, removed]
 
             def group_week(self, *_):
                 raise URLError("UNN not available")
@@ -104,3 +107,41 @@ def test_unn_sync_maps_verified_owners_and_preserves_sessions(client, seeded_dat
         assert history["id"] == first["id"]
         assert history["session_id"] == result.json()["id"]
         assert history["marked"] is True
+
+
+def test_teacher_feed_fills_gaps_and_keeps_manual_overrides(client, seeded_database):
+    teacher = headers(login(client, "teacher", "web")[0])
+    student = headers(login(client, "student", "web")[0])
+    today = datetime.now(MOSCOW)
+    week = monday(today.date())
+    starts = today.replace(hour=9, minute=0)
+    lesson = Lesson(101, "Общая пара", "Преподаватель ННГУ", "Корпус", "101", starts,
+                    starts + timedelta(hours=1), (CODE, "Другая группа"))
+    teacher_only = replace(lesson, id=102, subject="Пара другой группы", groups=("Другая группа",))
+
+    class Source:
+        def teacher_lessons(self, *_):
+            return [lesson, teacher_only]
+
+        def group_week(self, *_):
+            return [lesson]
+
+    with psycopg.connect(seeded_database, row_factory=dict_row, autocommit=True) as conn:
+        local_name = conn.execute("SELECT name FROM groups WHERE id = %s", (DEMO_GROUP,)).fetchone()["name"]
+        bind_group(conn, OFFICIAL_ID, CODE, local_name)
+        conn.execute("UPDATE users SET unn_id = 601 WHERE login = 'teacher'")
+        assert sync(conn, Source(), week, 1)
+        route = f"{PREFIX}/schedule"
+        params = {"date": week, "days": 7}
+        teacher_rows = client.get(route, params=params, headers=teacher).json()
+        assert len(teacher_rows) == 2
+        group_lesson, = client.get(route, params=params, headers=student).json()
+        assert next(row for row in teacher_rows if row["group_id"])["id"] == group_lesson["id"]
+        assert next(row for row in teacher_rows if not row["group_id"])["group_name"] == "Другая группа"
+        edit = {key: group_lesson[key] for key in ("group_id", "building_id", "room", "starts_at", "ends_at")}
+        result = client.patch(f"{route}/{group_lesson['id']}", json={**edit, "subject": "Изменённая пара"}, headers=teacher)
+        assert result.status_code == 200, result.text
+        assert sync(conn, Source(), week, 1)
+        updated, = client.get(route, params=params, headers=student).json()
+        assert updated["subject"] == "Изменённая пара"
+        assert updated["teacher_managed"] is True
