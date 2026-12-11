@@ -50,26 +50,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Аудит зависимостей npm
-        shell: bash
-        run: |
-          report="$RUNNER_TEMP/npm-audit.json"
-          npm audit --omit=dev --json > "$report" || true
-          node --input-type=module - "$report" <<'JS'
-          import { readFileSync } from 'node:fs'
-          const report = JSON.parse(readFileSync(process.argv[2], 'utf8'))
-          if (!report.vulnerabilities) throw new Error('npm audit did not return a vulnerability report')
-          const advisories = Object.values(report.vulnerabilities).flatMap(item => item.via)
-            .filter(item => typeof item === 'object')
-          const accepted = 'https://github.com/advisories/GHSA-fc5q-39xc-vjpf'
-          for (const item of advisories) console.log(item.severity, item.name, item.url)
-          const blocked = advisories.some(item =>
-            ['high', 'critical'].includes(item.severity) && item.url !== accepted)
-          if (blocked) process.exitCode = 1
-          JS
-      - run: npm run check --workspace @attendance/mobile
-      - run: npm run export --workspace @attendance/mobile
-        env:
-          EXPO_PUBLIC_API_URL: https://attendance.example.org
+        run: npm audit --omit=dev --audit-level=high
       - run: npx playwright install --with-deps chromium
       - run: |
           python ops/init_env.py

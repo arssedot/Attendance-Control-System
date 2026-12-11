@@ -65,7 +65,7 @@ def register(conn: Db, user: dict, row: dict, point: Coordinates, qr: QrProof | 
         fail(
             422, "GEO_INACCURATE",
             f"Погрешность {ceil(point.horizontal_accuracy)} м, допустимо до {row['max_accuracy_m']} м. "
-            "Включите точную геопозицию для браузера или Attendance и повторите на телефоне ближе к окну.",
+            "Включите точную геопозицию в настройках устройства и повторите попытку ближе к окну.",
         )
     distance = distance_m(point.latitude, point.longitude, row["latitude"], row["longitude"])
     if distance + point.horizontal_accuracy > row["radius_m"]:

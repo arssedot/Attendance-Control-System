@@ -5,7 +5,6 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 Role = Literal["ROLE_TEACHER", "ROLE_STUDENT"]
-Client = Literal["web", "mobile"]
 SessionState = Literal["ACTIVE", "EXPIRED", "CLOSED"]
 
 
@@ -16,11 +15,7 @@ class Input(BaseModel):
 class Login(Input):
     login: str = Field(min_length=1, max_length=254)
     password: str = Field(min_length=1, max_length=256)
-    client: Client = "web"
-
-
-class Refresh(Input):
-    refresh_token: str | None = Field(None, min_length=1, max_length=2048)
+    client: Literal["web"] = "web"
 
 
 class User(BaseModel):
@@ -34,7 +29,6 @@ class Tokens(BaseModel):
     user: User
     access_token: str
     expires_in: int
-    refresh_token: str | None = None
 
 
 class SessionCreate(Input):

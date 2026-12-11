@@ -61,8 +61,8 @@ def test_unn_sync_maps_verified_owners_and_preserves_sessions(client, seeded_dat
     week = monday(now.date())
     lesson = Lesson(901, "Университетская пара", "Преподаватель ННГУ", "Корпус № 99", "402", now, now + timedelta(minutes=50))
     removed = replace(lesson, id=902, subject="Переносимая пара")
-    teacher = headers(login(client, "teacher", "web")[0])
-    student = headers(login(client, "student", "mobile")[0])
+    teacher = headers(login(client, "teacher")[0])
+    student = headers(login(client, "student")[0])
 
     with psycopg.connect(seeded_database, row_factory=dict_row, autocommit=True) as conn:
         local_name = conn.execute("SELECT name FROM groups WHERE id = %s", (DEMO_GROUP,)).fetchone()["name"]
@@ -111,8 +111,8 @@ def test_unn_sync_maps_verified_owners_and_preserves_sessions(client, seeded_dat
 
 
 def test_teacher_feed_fills_gaps_and_keeps_manual_overrides(client, seeded_database):
-    teacher = headers(login(client, "teacher", "web")[0])
-    student = headers(login(client, "student", "web")[0])
+    teacher = headers(login(client, "teacher")[0])
+    student = headers(login(client, "student")[0])
     today = datetime.now(MOSCOW)
     week = monday(today.date())
     starts = today.replace(hour=9, minute=0)
@@ -149,8 +149,8 @@ def test_teacher_feed_fills_gaps_and_keeps_manual_overrides(client, seeded_datab
 
 
 def test_archived_week_downloads_for_each_role_and_keeps_cached_rows_on_failure(client, seeded_database):
-    teacher = headers(login(client, "teacher", "web")[0])
-    student = headers(login(client, "student", "web")[0])
+    teacher = headers(login(client, "teacher")[0])
+    student = headers(login(client, "student")[0])
     week = date(2026, 9, 7)
     starts = datetime(2026, 9, 8, 10, tzinfo=MOSCOW)
     lesson = Lesson(1201, "Архивная пара", "Преподаватель ННГУ", "Корпус", "101", starts,

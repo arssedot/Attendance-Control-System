@@ -2,8 +2,9 @@
 skinparam componentStyle uml2
 actor "Преподаватель" as Teacher
 actor "Студент" as Student
-component "React · Веб-кабинет" as Web
-component "React Native · Приложение" as Mobile
+component "React · Веб-кабинеты" as Web
+component "Бот Telegram" as Bot <<планируется>>
+component "Telegram Mini App" as MiniApp <<планируется>>
 component "Caddy · HTTPS" as Proxy
 package "FastAPI" {
   component "Аутентификация и роли" as Auth
@@ -12,10 +13,14 @@ package "FastAPI" {
   component "Psycopg pool" as Db
 }
 database "PostgreSQL" as Pg
+component "unn-sync" as Sync
+cloud "rasp.unn.ru" as Unn
 Teacher --> Web
-Student --> Mobile
+Student --> Web
+Student ..> Bot
+Bot ..> MiniApp : открывает
 Web --> Proxy
-Mobile --> Proxy
+MiniApp ..> Proxy : HTTPS
 Proxy --> Auth
 Proxy --> Sessions
 Proxy --> Marks
@@ -25,6 +30,8 @@ Auth --> Db
 Sessions --> Db
 Marks --> Db
 Db --> Pg
+Sync --> Pg
+Sync --> Unn : расписание недель
 @enduml
 
 @startuml attendance_use_cases
@@ -34,9 +41,11 @@ actor "Студент" as Student
 rectangle "Attendance" {
   usecase "Войти" as Login
   usecase "Выбрать занятие" as Schedule
+  usecase "Добавить или изменить занятие" as Edit
   usecase "Открыть сессию и показать QR" as Open
-  usecase "Изменить срок или закрыть сессию" as Change
+  usecase "Обновить, закрыть или открыть сессию повторно" as Change
   usecase "Посмотреть отметки группы" as Roster
+  usecase "Посмотреть точку геоотметки" as Point
   usecase "Отметиться по QR" as Qr
   usecase "Отметиться по геолокации" as Geo
   usecase "Посмотреть личную историю" as History
@@ -44,9 +53,11 @@ rectangle "Attendance" {
 }
 Teacher --> Login
 Teacher --> Schedule
+Teacher --> Edit
 Teacher --> Open
 Teacher --> Change
 Teacher --> Roster
+Teacher --> Point
 Student --> Login
 Student --> Schedule
 Student --> Qr
@@ -54,4 +65,78 @@ Student --> Geo
 Student --> History
 Qr ..> Verify : <<include>>
 Geo ..> Verify : <<include>>
+@enduml
+
+@startuml attendance_domain_classes
+hide empty members
+skinparam classAttributeIconSize 0
+
+class User <<entity>> {
+  id: UUID
+  login: String
+  displayName: String
+  role: UserRole
+}
+enum UserRole {
+  ROLE_TEACHER
+  ROLE_STUDENT
+}
+class AcademicGroup <<entity>> {
+  id: UUID
+  name: String
+  unnCode: String?
+}
+class Building <<entity>> {
+  id: UUID
+  latitude: Double
+  longitude: Double
+  radiusM: Integer
+  maxAccuracyM: Integer
+}
+class ScheduleEntry <<entity>> {
+  id: UUID
+  subject: String
+  room: String
+  startsAt: DateTime
+  endsAt: DateTime
+}
+class AttendanceSession <<entity>> {
+  id: UUID
+  issuedAt: DateTime
+  expiresAt: DateTime
+  lateAt: DateTime
+  closedAt: DateTime?
+  qrVersion: UUID
+}
+class QrProof <<value object>> {
+  sessionId: UUID
+  version: UUID
+  issuedUs: Integer
+  expiresUs: Integer
+}
+class GeoCoordinates <<value object>> {
+  latitude: Double
+  longitude: Double
+  horizontalAccuracy: Double
+}
+class AttendanceRecord <<entity>> {
+  sessionId: UUID {key}
+  studentId: UUID {key}
+  createdAt: DateTime
+  method: QR | GEO
+  status: PRESENT | LATE
+}
+class AttendanceGeolocation <<entity>>
+
+User --> UserRole
+AcademicGroup "0..1" -- "0..*" User : группа студента
+AcademicGroup "0..1" -- "0..*" ScheduleEntry
+User "0..1" -- "0..*" ScheduleEntry : преподаватель
+Building "0..1" -- "0..*" ScheduleEntry
+ScheduleEntry "1" -- "0..1" AttendanceSession
+AttendanceSession "1" -- "0..*" AttendanceRecord
+User "1" -- "0..*" AttendanceRecord : студент
+AttendanceSession ..> QrProof : текущая версия QR
+AttendanceRecord "1" *-- "0..1" AttendanceGeolocation
+AttendanceGeolocation ..> GeoCoordinates : координаты GEO
 @enduml

@@ -6,7 +6,7 @@ const password = process.env.DEMO_PASSWORD
 const api = '/api/v1'
 
 async function student(request: APIRequestContext, login: string) {
-  const response = await request.post(`${api}/auth/login`, { data: { login, password, client: 'mobile' } })
+  const response = await request.post(`${api}/auth/login`, { data: { login, password } })
   expect(response.status()).toBe(200)
   return { Authorization: `Bearer ${((await response.json()) as Tokens).access_token}` }
 }
@@ -112,7 +112,7 @@ test('преподаватель открывает QR, студенты отм�
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
   if (process.env.QA_SCREENSHOTS) {
-    await page.screenshot({ path: 'test-results/attendance-mobile-web.png', fullPage: true })
+    await page.screenshot({ path: 'test-results/attendance-narrow-web.png', fullPage: true })
   }
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.getByLabel('Регистрация, мин.').fill('15')

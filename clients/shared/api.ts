@@ -14,7 +14,6 @@ export interface Tokens {
   user: User
   access_token: string
   expires_in: number
-  refresh_token?: string
 }
 
 export interface Lesson {

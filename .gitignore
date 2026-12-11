@@ -7,12 +7,7 @@ __pycache__/
 .ruff_cache/
 node_modules/
 dist/
-.expo/
-clients/mobile/android/
-clients/mobile/ios/
 *.crt
-*.apk
-*.aab
 *.tsbuildinfo
 *.dump
 backups/

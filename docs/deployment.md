@@ -27,7 +27,7 @@ curl --cacert attendance-local.crt https://localhost/readyz
 
 Для размещения на сервере укажите домен в `ATTENDANCE_HOST`, задайте `BIND_ADDRESS=0.0.0.0` и направьте DNS-запись на сервер. Caddy получит публичный сертификат при доступных 80 и 443. Запускайте загрузку `seed` только в изолированной учебной среде. Опубликованный образ можно развернуть через `ATTENDANCE_IMAGE=ghcr.io/arssedot/attendance-control-system:<тег>` и `docker compose up --no-build -d --wait` после `docker compose pull app`.
 
-QR-ссылка использует HTTPS-адрес, с которого преподаватель открыл кабинет. Этот адрес должен быть доступен с телефона. Если внешний адрес отличается, задайте его явно через `PUBLIC_BASE_URL`, например `https://attendance.example.org`. Адрес `localhost` в QR подходит для проверки с того же компьютера или с эмулятора, подключённого через ADB.
+QR-ссылка использует HTTPS-адрес, с которого преподаватель открыл кабинет. Этот адрес должен быть доступен с телефона. Если внешний адрес отличается, задайте его явно через `PUBLIC_BASE_URL`, например `https://attendance.example.org`. Адрес `localhost` в QR подходит для проверки браузером на том же компьютере.
 
 ### Проверка телефоном в одной сети Wi-Fi
 
@@ -45,18 +45,9 @@ docker compose -f compose.yaml -f compose.lan.yaml cp caddy:/data/caddy/pki/auth
 
 Чтобы вернуться к доступу с одного компьютера, выполните `docker compose -f compose.yaml up --no-build -d --wait`. Для постоянного доступа используйте домен с публичным сертификатом.
 
-Установите зависимости через `npm ci`. Скопируйте `clients/mobile/.env.example` в `clients/mobile/.env` и задайте `EXPO_PUBLIC_API_URL` равным HTTPS-адресу сервера. Переменная входит в клиентскую сборку и предназначена для публичного адреса. Команды запуска генерируют системные проекты из конфигурации Expo.
+## Telegram Mini App
 
-```sh
-npm run android --workspace @attendance/mobile
-npm run ios --workspace @attendance/mobile
-```
-
-Для Android нужны Android SDK и JDK, для iOS — macOS и Xcode. Совместимые версии SDK описаны в документации [Expo SDK 58](https://expo.dev/changelog/sdk-58). Для проверки сборки JS выполните `npm run export --workspace @attendance/mobile`.
-
-Для Android-сборки на Windows используйте короткий путь к рабочей копии, если Ninja сообщает об ограничении длины пути. Expo-конфигурация задаёт предел для путей объектных файлов CMake, чтобы CMake автоматически сокращал длинные имена.
-
-В Android-эмуляторе доступ к локальному серверу можно проверить через `adb reverse tcp:443 tcp:443`. Перед `expo prebuild --platform android` укажите `ATTENDANCE_ANDROID_DEBUG_CA` как абсолютный путь к корневому сертификату Caddy и `EXPO_PUBLIC_API_URL=https://localhost`. Сгенерированное правило доверия действует для `localhost` в Android debug-сборке.
+Развёртывание Telegram-бота и Mini App будет описано после добавления их кода. Для интеграции нужны зарегистрированный бот и HTTPS-адрес страницы Mini App. Секрет бота хранится на сервере. Текущий Docker Compose обслуживает веб-кабинеты, API, БД и импорт расписания. [Документация Telegram](https://core.telegram.org/bots/webapps)
 
 ## Резервная копия и восстановление
 
