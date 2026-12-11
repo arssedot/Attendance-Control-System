@@ -1,0 +1,111 @@
+:root[data-telegram-palette] {
+  --telegram-surface-fallback: #f2f0ea;
+  --telegram-ink-fallback: #1b2549;
+  --telegram-accent-fallback: #213b8a;
+  --surface: var(--tg-theme-section-bg-color, var(--tg-theme-bg-color, var(--telegram-surface-fallback)));
+  --background: var(--tg-theme-secondary-bg-color, var(--surface));
+  --telegram-header: var(--tg-theme-bg-color, var(--surface));
+  --ink: var(--tg-theme-text-color, var(--telegram-ink-fallback));
+  --muted: color-mix(in srgb, var(--tg-theme-hint-color, var(--ink)) 62%, var(--ink));
+  --line: var(--tg-theme-section-separator-color, color-mix(in srgb, var(--ink) 24%, var(--surface)));
+  --accent: var(--tg-theme-link-color, var(--telegram-accent-fallback));
+  --surface-soft: color-mix(in srgb, var(--surface) 92%, var(--ink));
+  --accent-soft: color-mix(in srgb, var(--surface) 86%, var(--accent));
+  --primary: var(--tg-theme-button-color, #213b8a);
+  --primary-ink: var(--tg-theme-button-text-color, #fff);
+  --primary-hover: color-mix(in srgb, var(--primary) 88%, var(--ink));
+}
+
+:root[data-telegram-palette][data-theme="dark"] {
+  --telegram-surface-fallback: #1a2339;
+  --telegram-ink-fallback: #eff4ff;
+  --telegram-accent-fallback: #b2c7ff;
+}
+
+:root[data-app="telegram"] body { min-inline-size: 0; }
+:root[data-app="telegram"] .button,
+:root[data-app="telegram"] .theme-control select { min-block-size: 44px; }
+
+.telegram-screen, .telegram-dashboard {
+  --gutter: clamp(12px, 4vw, 24px);
+  margin-inline: auto;
+}
+.telegram-screen {
+  max-inline-size: 34rem;
+  padding: 12px var(--gutter) 24px;
+}
+.telegram-screen-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-block-end: 16px;
+}
+.telegram-screen .login-card {
+  inline-size: 100%;
+  padding: clamp(16px, 5vw, 28px);
+}
+.telegram-screen .login-card h1 {
+  margin: 0;
+  font-size: clamp(1.35rem, 5vw, 1.8rem);
+}
+.telegram-screen .credential-actions > .primary { flex: 1; }
+
+.telegram-dashboard { max-inline-size: 48rem; }
+.telegram-dashboard-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 4px var(--gutter) 0;
+  background: var(--telegram-header, var(--surface));
+  border-block-end: 1px solid var(--line);
+}
+.telegram-account { overflow-wrap: anywhere; }
+.telegram-dashboard-header > .nav-item { justify-content: end; padding-inline: 8px; }
+.telegram-dashboard-header nav { display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.telegram-dashboard-header nav .nav-item {
+  width: auto;
+  padding: 8px 4px;
+  border-block-end: 2px solid transparent;
+  font-size: .82rem;
+}
+.telegram-dashboard-header nav .nav-item.active { background: transparent; border-block-end-color: currentColor; }
+.telegram-dashboard-header .theme-control { justify-self: end; }
+
+.telegram-dashboard .content { gap: 12px; padding: 16px var(--gutter) 24px; }
+.telegram-dashboard .page-heading { align-items: center; gap: 8px; }
+.telegram-dashboard .page-heading h1 { font-size: clamp(1.5rem, 5vw, 2rem); }
+.telegram-dashboard .date-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.telegram-dashboard .date-stepper {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  grid-column: 1 / -1;
+}
+.telegram-dashboard .date-stepper :is(input, button) { inline-size: 100%; min-block-size: 44px; }
+.telegram-dashboard .date-stepper input { padding-inline: 8px; }
+.telegram-dashboard .panel-heading { padding: 12px; }
+.telegram-dashboard .schedule-day-heading { padding-inline: 14px; }
+.telegram-dashboard .lesson-list { padding: 0 12px; gap: 0; }
+.telegram-dashboard .student-lesson {
+  grid-template-columns: 52px minmax(0, 1fr);
+  padding: 12px 0;
+  gap: 8px;
+  border: 0;
+}
+.telegram-dashboard .student-lesson + .student-lesson { border-block-start: 1px solid var(--line); }
+.telegram-dashboard .student-lesson > :is(.button, .badge) {
+  grid-column: 2;
+  justify-self: start;
+  max-inline-size: 100%;
+  white-space: normal;
+}
+.telegram-dashboard .lesson-body { overflow-wrap: anywhere; }
+
+@media (min-width: 520px) {
+  .telegram-dashboard .date-controls { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .telegram-dashboard .date-stepper { grid-column: auto; }
+}

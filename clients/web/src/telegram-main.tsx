@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ApiError, apiRequest, attendanceQrToken, type AuthorizedRequest, type Coordinates, type Tokens } from '@attendance/shared'
 import { Brand, ErrorNotice, messageOf } from './App'
@@ -7,6 +7,7 @@ import { currentPosition } from './geolocation'
 import { QrConfirmation } from './QrConfirmation'
 import { StudentDashboard } from './StudentDashboard'
 import './styles.css'
+import './telegram.css'
 
 interface TelegramPosition {
   latitude: number
@@ -22,6 +23,9 @@ interface LocationManager {
 
 interface TelegramWebApp {
   initData: string
+  colorScheme: 'light' | 'dark'
+  onEvent?(name: 'themeChanged', listener: () => void): void
+  offEvent?(name: 'themeChanged', listener: () => void): void
   isVersionAtLeast(version: string): boolean
   ready(): void
   close(): void
@@ -31,6 +35,24 @@ interface TelegramWebApp {
 
 declare global {
   interface Window { Telegram?: { WebApp?: TelegramWebApp } }
+}
+
+type Theme = 'telegram' | 'light' | 'dark'
+type AuthState =
+  | { kind: 'checking' | 'link' }
+  | { kind: 'signed-out'; message?: string }
+  | { kind: 'error'; message: string }
+  | { kind: 'signed-in'; session: Tokens }
+
+const themeKey = 'attendance-telegram-theme'
+const signOutKey = 'attendance-telegram-signed-out'
+
+function preference(key: string) {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+
+function savePreference(key: string, value: string) {
+  try { localStorage.setItem(key, value) } catch { /* The WebView may block storage. */ }
 }
 
 function telegramPosition(webApp: TelegramWebApp, maxAccuracy?: number | null): Promise<Coordinates> {
@@ -58,10 +80,12 @@ function telegramPosition(webApp: TelegramWebApp, maxAccuracy?: number | null): 
   }).then(point => point ?? currentPosition(maxAccuracy))
 }
 
-function Screen({ title, children, terminal = false }: { title: string; children: ReactNode; terminal?: boolean }) {
-  return <div className="login-page">
-    <header className="login-header"><Brand /></header>
-    <main className="login-main">
+function Screen({ title, children, themeControl, terminal = false }: {
+  title: string; children: ReactNode; themeControl: ReactNode; terminal?: boolean
+}) {
+  return <div className="telegram-screen">
+    <header className="telegram-screen-header"><Brand />{themeControl}</header>
+    <main>
       <section className={`panel login-card check-in-card${terminal ? ' terminal-card' : ''}`}>
         <h1>{title}</h1>
         {children}
@@ -70,45 +94,66 @@ function Screen({ title, children, terminal = false }: { title: string; children
   </div>
 }
 
-function MiniApp({ webApp }: { webApp: TelegramWebApp }) {
-  const [session, setSession] = useState<Tokens | null>(null)
-  const [linkRequired, setLinkRequired] = useState(false)
-  const [error, setError] = useState('')
+function MiniApp({ webApp, themeControl }: { webApp: TelegramWebApp; themeControl: ReactNode }) {
+  const [auth, setAuth] = useState<AuthState>(() =>
+    preference(signOutKey) === '1' ? { kind: 'signed-out' } : { kind: 'checking' })
   const [scanError, setScanError] = useState('')
   const [token, setToken] = useState<string>()
 
+  useEffect(() => { webApp.ready() }, [webApp])
   useEffect(() => {
-    webApp.ready()
+    if (auth.kind !== 'checking') return
     let active = true
     void apiRequest<Tokens>('', '/auth/telegram', { method: 'POST', body: { init_data: webApp.initData } })
-      .then(result => { if (active) setSession(result) })
+      .then(session => {
+        if (!active) return
+        savePreference(signOutKey, '0')
+        setAuth({ kind: 'signed-in', session })
+      })
       .catch(cause => {
         if (!active) return
-        if (cause instanceof ApiError && cause.code === 'TELEGRAM_NOT_LINKED') setLinkRequired(true)
-        else setError(messageOf(cause))
+        if (cause instanceof ApiError && cause.code === 'TELEGRAM_NOT_LINKED') setAuth({ kind: 'link' })
+        else setAuth({ kind: 'error', message: messageOf(cause) })
       })
     return () => { active = false }
-  }, [webApp])
+  }, [auth.kind, webApp])
 
+  const session = auth.kind === 'signed-in' ? auth.session : null
   const accessToken = session?.access_token
   const request = useCallback<AuthorizedRequest>(async (path, options) => {
     try {
       return await apiRequest('', path, { ...options, token: accessToken })
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) {
-        setSession(null)
-        setLinkRequired(false)
-        setError('Срок входа истёк. Закройте Mini App и откройте его снова из бота.')
+        setAuth(current => current.kind === 'signed-in' && current.session.access_token === accessToken
+          ? { kind: 'signed-out', message: 'Срок входа истёк. Войдите снова.' } : current)
       }
       throw cause
     }
   }, [accessToken])
 
   async function link(login: string, password: string) {
-    setSession(await apiRequest<Tokens>('', '/auth/telegram/link', {
+    const linked = await apiRequest<Tokens>('', '/auth/telegram/link', {
       method: 'POST', body: { init_data: webApp.initData, login, password },
-    }))
-    setLinkRequired(false)
+    })
+    savePreference(signOutKey, '0')
+    setAuth({ kind: 'signed-in', session: linked })
+  }
+
+  async function logout() {
+    try {
+      await apiRequest('', '/auth/telegram/logout', { method: 'POST', token: accessToken })
+    } catch (cause) {
+      if (!(cause instanceof ApiError) || cause.status !== 401) throw cause
+    }
+    savePreference(signOutKey, '1')
+    setAuth({ kind: 'signed-out' })
+  }
+
+  function signIn() {
+    setToken(undefined)
+    setScanError('')
+    setAuth({ kind: 'checking' })
   }
 
   function scan() {
@@ -126,23 +171,64 @@ function MiniApp({ webApp }: { webApp: TelegramWebApp }) {
     }
   }
 
-  if (!session) return <Screen title={linkRequired ? 'Привязка учётной записи' : 'Attendance в Telegram'} terminal={linkRequired}>
-    {error ? <><ErrorNotice message={error} />
-      <button className="button secondary" onClick={() => webApp.close()}>Закрыть Mini App</button></>
-      : linkRequired ? <><p className="muted">Войдите под своей учётной записью студента Attendance.</p>
-        <CredentialsForm onEnter={link} /></> : <p className="muted" role="status">Проверяем вход…</p>}
-  </Screen>
+  if (!session) {
+    return <Screen title={auth.kind === 'link' ? 'Привязка учётной записи' : 'Вход в кабинет'}
+      themeControl={themeControl} terminal={auth.kind === 'link'}>
+      {auth.kind === 'error' && <><ErrorNotice message={auth.message} />
+        <button className="button secondary" onClick={() => webApp.close()}>Закрыть приложение</button></>}
+      {auth.kind === 'link' && <><p className="muted">Войдите под своей учётной записью студента Attendance.</p>
+        <CredentialsForm onEnter={link} /></>}
+      {auth.kind === 'signed-out' && <>{auth.message && <p className="muted">{auth.message}</p>}
+        <button className="button primary" onClick={signIn}>Войти через Telegram</button></>}
+      {auth.kind === 'checking' && <p className="muted" role="status">Проверяем вход…</p>}
+    </Screen>
+  }
 
   const locate: typeof currentPosition = maxAccuracy => telegramPosition(webApp, maxAccuracy)
-  if (token) return <Screen title="Подтверждение присутствия">
+  if (token) return <Screen title="Подтверждение присутствия" themeControl={themeControl}>
     <QrConfirmation user={session.user} token={token} request={request} locate={locate}
       actionLabel="К расписанию" onAction={() => setToken(undefined)} />
   </Screen>
   return <StudentDashboard user={session.user} request={request} locate={locate} onScan={scan}
-    themeControl={null} screenError={scanError}
-    exitLabel="Закрыть Mini App" onLogout={async () => webApp.close()} />
+    themeControl={themeControl} screenError={scanError} onLogout={logout} />
 }
 
-const webApp = window.Telegram?.WebApp
-createRoot(document.getElementById('root')!).render(webApp?.initData ? <MiniApp webApp={webApp} />
-  : <Screen title="Attendance в Telegram"><p>Откройте Mini App из личного чата с ботом Attendance.</p></Screen>)
+function TelegramApp({ webApp }: { webApp?: TelegramWebApp }) {
+  const [theme, setTheme] = useState<Theme>(() => {
+    const stored = preference(themeKey)
+    return stored === 'light' || stored === 'dark' ? stored : 'telegram'
+  })
+  const [telegramScheme, setTelegramScheme] = useState(webApp?.colorScheme)
+
+  useEffect(() => {
+    if (!webApp) return
+    const updateScheme = () => setTelegramScheme(webApp.colorScheme)
+    webApp.onEvent?.('themeChanged', updateScheme)
+    return () => webApp.offEvent?.('themeChanged', updateScheme)
+  }, [webApp])
+
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.dataset.theme = theme === 'telegram' ? telegramScheme ?? 'system' : theme
+    root.toggleAttribute('data-telegram-palette', theme === 'telegram' && Boolean(webApp?.initData))
+  }, [theme, telegramScheme, webApp])
+
+  const themeControl = <label className="theme-control select-control">
+    <select aria-label="Оформление" value={theme} onChange={event => {
+      const selected = event.target.value as Theme
+      savePreference(themeKey, selected)
+      setTheme(selected)
+    }}>
+      <option value="telegram">Как в Telegram</option>
+      <option value="light">Светлая</option>
+      <option value="dark">Тёмная</option>
+    </select>
+  </label>
+
+  return webApp?.initData ? <MiniApp webApp={webApp} themeControl={themeControl} />
+    : <Screen title="Attendance в Telegram" themeControl={themeControl}>
+      <p className="muted">Откройте мини-приложение из личного чата с ботом Attendance.</p>
+    </Screen>
+}
+
+createRoot(document.getElementById('root')!).render(<TelegramApp webApp={window.Telegram?.WebApp} />)

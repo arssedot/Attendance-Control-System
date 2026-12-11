@@ -102,3 +102,11 @@ def test_telegram_account_binding_and_attendance(mini_client):
     roster = mini_client.get(f"{PREFIX}/sessions/{session['id']}/attendance", headers=teacher).json()
     assert len(roster) == 1
     assert roster[0]["student_id"] == linked.json()["user"]["id"]
+
+    assert mini_client.post(url + "/logout").status_code == 401
+    ended = mini_client.post(url + "/logout", headers=student)
+    assert ended.status_code == 204
+    assert "set-cookie" not in ended.headers
+    assert mini_client.get(f"{PREFIX}/student/attendance", headers=student).status_code == 401
+    assert mini_client.get(f"{PREFIX}/student/attendance", headers=headers(linked.json())).status_code == 200
+    assert mini_client.post(f"{PREFIX}/auth/refresh", json={}).json()["user"]["login"] == "teacher"

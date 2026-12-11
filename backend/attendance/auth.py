@@ -125,6 +125,10 @@ def create_auth_session(conn: Db, row: dict, now: datetime, lifetime: timedelta)
     return row
 
 
+def revoke_auth_session(conn: Db, session_id: UUID, user_id: UUID) -> None:
+    conn.execute("DELETE FROM auth_sessions WHERE id = %s AND user_id = %s", (session_id, user_id))
+
+
 @router.post("/login")
 def login(payload: Login, request: Request, response: Response, conn: Db) -> Tokens:
     row = verify_credentials(conn, payload.login, payload.password)
@@ -157,10 +161,7 @@ def logout(payload: Input, request: Request, conn: Db) -> Response:
             if exc.status_code != 401:
                 raise
         else:
-            conn.execute(
-                "DELETE FROM auth_sessions WHERE id = %s AND user_id = %s",
-                (claims["sid"], claims["sub"]),
-            )
+            revoke_auth_session(conn, claims["sid"], claims["sub"])
     response = Response(status_code=204)
     response.delete_cookie(
         COOKIE_NAME, path=COOKIE_PATH, secure=request.app.state.settings.secure_cookies,
