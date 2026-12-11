@@ -1,9 +1,10 @@
 {$ATTENDANCE_HOST:localhost} {
     header {
-        X-Frame-Options DENY
         Permissions-Policy "camera=(), geolocation=(self), microphone=()"
         -Server
     }
+    @web not path /telegram
+    header @web X-Frame-Options DENY
     request_body {
         max_size 16KB
     }

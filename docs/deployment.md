@@ -47,7 +47,16 @@ docker compose -f compose.yaml -f compose.lan.yaml cp caddy:/data/caddy/pki/auth
 
 ## Telegram Mini App
 
-Развёртывание Telegram-бота и Mini App будет описано после добавления их кода. Для интеграции нужны зарегистрированный бот и HTTPS-адрес страницы Mini App. Секрет бота хранится на сервере. Текущий Docker Compose обслуживает веб-кабинеты, API, БД и импорт расписания. [Документация Telegram](https://core.telegram.org/bots/webapps)
+Создайте бота в BotFather. Для каждого стенда используйте свой токен, поскольку Telegram хранит один вебхук на бота. В серверном `.env` задайте `TELEGRAM_BOT_TOKEN`, независимый `TELEGRAM_WEBHOOK_SECRET` (32–256 символов из букв ASCII, цифр, `_` и `-`) и публичный HTTPS-адрес в `PUBLIC_BASE_URL`. Caddy должен обслуживать этот адрес с доверенным сертификатом. [Telegram Bot API](https://core.telegram.org/bots/api#setwebhook)
+
+```sh
+docker compose build app
+docker compose up --no-build -d --wait
+docker compose exec app python -m attendance.telegram_bot setup
+docker compose exec app python -m attendance.telegram_bot status
+```
+
+`setup` регистрирует вебхук `/api/v1/telegram/webhook` и команды `/start` и `/help`. `status` сверяет адрес вебхука и показывает размер очереди. После настройки отправьте `/start` в личном чате с ботом и откройте Mini App. Для первой привязки нужна существующая учётная запись Attendance с ролью студента. При пустых переменных Telegram работает обычный веб-стенд.
 
 ## Резервная копия и восстановление
 

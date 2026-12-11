@@ -29,7 +29,8 @@ def database():
 def seeded_database(database):
     with psycopg.connect(database) as conn:
         conn.execute(
-            "TRUNCATE auth_sessions, attendance_geolocations, attendance, sessions, schedule, buildings, users, groups, unn_weeks"
+            "TRUNCATE auth_sessions, telegram_accounts, attendance_geolocations, attendance, "
+            "sessions, schedule, buildings, users, groups, unn_weeks"
         )
         seed_demo(conn, PASSWORD)
         conn.execute(

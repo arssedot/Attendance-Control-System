@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import {
-  type HistoryMark, type Lesson, type Mark, type User, methodLabel, moscowDate, readPage, readSchedule, statusLabel, timeLabel,
+  type AuthorizedRequest, type HistoryMark, type Lesson, type Mark, type User,
+  methodLabel, moscowDate, readPage, readSchedule, statusLabel, timeLabel,
 } from '@attendance/shared'
 import { Brand, ErrorNotice, messageOf } from './App'
 import { authorized } from './auth'
@@ -8,10 +9,17 @@ import { currentPosition } from './geolocation'
 import { lessonDay, ScheduleDates, scheduleDateLabel, schedulePath } from './ScheduleDates'
 import { ScheduleDays } from './ScheduleDays'
 
-export function StudentDashboard({ user, themeControl, onLogout }: {
+export function StudentDashboard({
+  user, themeControl, onLogout, request = authorized, locate = currentPosition, onScan, screenError, exitLabel = 'Выйти',
+}: {
   user: User
   themeControl: ReactNode
   onLogout: () => Promise<void>
+  request?: AuthorizedRequest
+  locate?: typeof currentPosition
+  onScan?: () => void
+  screenError?: string
+  exitLabel?: string
 }) {
   const [day, setDay] = useState(moscowDate)
   const [weekly, setWeekly] = useState(true)
@@ -33,14 +41,14 @@ export function StudentDashboard({ user, themeControl, onLogout }: {
     setError('')
     setNotice('')
     setSourceMessage('')
-    const request = tab === 'schedule'
-      ? readSchedule(authorized, path, () => active, setSourceMessage).then(rows => {
+    const loading = tab === 'schedule'
+      ? readSchedule(request, path, () => active, setSourceMessage).then(rows => {
         if (active) { setLessons(rows); setHasMore(rows.length === 50) }
       })
-      : readPage<HistoryMark>(authorized, path).then(rows => {
+      : readPage<HistoryMark>(request, path).then(rows => {
         if (active) { setMarks(rows); setHasMore(rows.length === 50) }
       })
-    void request.catch(cause => {
+    void loading.catch(cause => {
       if (active) {
         setError(messageOf(cause))
         setLessons([])
@@ -49,7 +57,7 @@ export function StudentDashboard({ user, themeControl, onLogout }: {
       }
     }).finally(() => { if (active) setLoaded(true) })
     return () => { active = false }
-  }, [path, tab, revision])
+  }, [request, path, tab, revision])
 
   async function run(action: () => Promise<void>) {
     setPending(true)
@@ -60,19 +68,19 @@ export function StudentDashboard({ user, themeControl, onLogout }: {
 
   async function loadMore() {
     if (tab === 'schedule') {
-      const rows = await readPage<Lesson>(authorized, path, lessons.length)
+      const rows = await readPage<Lesson>(request, path, lessons.length)
       setLessons(current => [...current, ...rows])
       setHasMore(rows.length === 50)
     } else {
-      const rows = await readPage<HistoryMark>(authorized, path, marks.length)
+      const rows = await readPage<HistoryMark>(request, path, marks.length)
       setMarks(current => [...current, ...rows])
       setHasMore(rows.length === 50)
     }
   }
 
   async function register(lesson: Lesson) {
-    const point = await currentPosition(lesson.max_accuracy_m)
-    const mark = await authorized<Mark>('/attendance/geo', {
+    const point = await locate(lesson.max_accuracy_m)
+    const mark = await request<Mark>('/attendance/geo', {
       method: 'POST', body: { schedule_id: lesson.id, ...point },
     })
     setLessons(rows => rows.map(item => item.id === lesson.id ? { ...item, marked: true } : item))
@@ -91,12 +99,15 @@ export function StudentDashboard({ user, themeControl, onLogout }: {
           onClick={() => setTab('history')}>История</button>
       </nav>
       <div className="sidebar-footer">
-        <button className="nav-item" disabled={pending} onClick={() => void run(onLogout)}>Выйти</button>
+        <button className="nav-item" disabled={pending} onClick={() => void run(onLogout)}>{exitLabel}</button>
       </div>
     </aside>
     <div className="workspace">
       <header className="topbar"><span className="topbar-label">Кабинет студента</span>
-        <div className="topbar-actions">{themeControl}<strong>{user.display_name}</strong></div>
+        <div className="topbar-actions">
+          {onScan && <button className="button primary" disabled={pending} onClick={onScan}>Сканировать QR</button>}
+          {themeControl}<strong>{user.display_name}</strong>
+        </div>
       </header>
       <main className="content">
         <div className="page-heading">
@@ -106,7 +117,7 @@ export function StudentDashboard({ user, themeControl, onLogout }: {
           {tab === 'schedule' && <ScheduleDates day={day} weekly={weekly} disabled={pending}
             onDay={setDay} onWeekly={setWeekly} />}
         </div>
-        {error && <ErrorNotice message={error} />}
+        {(error || screenError) && <ErrorNotice message={error || screenError || ''} />}
         {notice && <p className="check-in-result" role="status">{notice}</p>}
         <section className="panel" aria-busy={!loaded || pending}>
           <div className="panel-heading">

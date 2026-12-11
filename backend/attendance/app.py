@@ -14,7 +14,7 @@ from psycopg.errors import LockNotAvailable, QueryCanceled
 from psycopg_pool import PoolTimeout, TooManyRequests
 from starlette.exceptions import HTTPException
 
-from . import auth, marks, schedule, sessions
+from . import auth, marks, schedule, sessions, telegram
 from .config import Settings
 from .db import Db, pool_for
 from .errors import fail
@@ -53,7 +53,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def request_metadata(request: Request, call_next):
         request.state.request_id = uuid4().hex
         path = request.url.path
-        if request.method == "POST" and path.rstrip("/") == "/api/v1/auth/login":
+        if request.method == "POST" and path.rstrip("/") in ("/api/v1/auth/login", "/api/v1/auth/telegram/link"):
             address = request.client.host if request.client else "unknown"
             now = monotonic()
             until, used = login_windows.get(address, (now + 60, 0))
@@ -79,7 +79,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response.headers["X-Request-Id"] = request.state.request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
-        if path.startswith("/api/") or path in ("/", "/check-in"):
+        if path.startswith("/api/") or path in ("/", "/check-in", "/telegram"):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -114,6 +114,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             SELECT to_regclass('public.attendance') IS NOT NULL
                    AND to_regclass('public.attendance_geolocations') IS NOT NULL
                    AND to_regclass('public.unn_weeks') IS NOT NULL
+                   AND to_regclass('public.telegram_accounts') IS NOT NULL
                    AND NOT EXISTS (
                        SELECT 1 FROM information_schema.columns
                        WHERE table_schema = 'public' AND table_name = 'auth_sessions' AND column_name = 'client'
@@ -132,7 +133,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         prefix="/api/v1",
         responses={status: {"model": ErrorResponse} for status in (401, 403, 404, 409, 422, 429, 503)},
     )
-    for router in (auth.router, schedule.router, sessions.router, marks.router):
+    for router in (auth.router, schedule.router, sessions.router, marks.router, telegram.router):
         api.include_router(router)
     app.include_router(api)
 
@@ -149,6 +150,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         "default-src 'self'; img-src 'self' data:; style-src 'self'; "
                         "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
                     )
+                },
+            )
+
+        @app.get("/telegram", include_in_schema=False)
+        def mini_app() -> FileResponse:
+            telegram.require_telegram(settings)
+            return FileResponse(
+                settings.static_dir / "telegram.html",
+                headers={
+                    "Content-Security-Policy": (
+                        "default-src 'self'; script-src 'self' https://telegram.org; "
+                        "img-src 'self' data:; style-src 'self'; connect-src 'self'; "
+                        "frame-ancestors https://web.telegram.org; base-uri 'none'; form-action 'self'"
+                    ),
                 },
             )
 

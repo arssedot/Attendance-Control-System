@@ -52,19 +52,23 @@ def encode_token(key: str, row: dict, kind: str, identifier: UUID, now: datetime
     )
 
 
+def issue_access(request: Request, row: dict, now: datetime) -> Tokens:
+    access_until = min(row["expires_at"], now + ACCESS_LIFETIME)
+    access = encode_token(request.app.state.settings.auth_key, row, "access", uuid4(), now, access_until)
+    return Tokens(
+        user=User.model_validate(row), access_token=access,
+        expires_in=int((access_until - now).total_seconds()),
+    )
+
+
 def issue_tokens(request: Request, response: Response, row: dict, now: datetime) -> Tokens:
     settings = request.app.state.settings
-    access_until = min(row["expires_at"], now + ACCESS_LIFETIME)
-    access = encode_token(settings.auth_key, row, "access", uuid4(), now, access_until)
     refresh = encode_token(settings.auth_key, row, "refresh", row["refresh_id"], now, row["expires_at"])
     response.set_cookie(
         COOKIE_NAME, refresh, max_age=int((row["expires_at"] - now).total_seconds()),
         path=COOKIE_PATH, secure=settings.secure_cookies, httponly=True, samesite="strict",
     )
-    return Tokens(
-        user=User.model_validate(row), access_token=access,
-        expires_in=int((access_until - now).total_seconds()),
-    )
+    return issue_access(request, row, now)
 
 
 def current_user(
@@ -97,25 +101,35 @@ Teacher = Annotated[dict, Depends(teacher)]
 Student = Annotated[dict, Depends(student)]
 
 
-@router.post("/login")
-def login(payload: Login, request: Request, response: Response, conn: Db) -> Tokens:
+def verify_credentials(conn: Db, login_name: str, password: str) -> dict:
     row = conn.execute(
         "SELECT id, login, display_name, role, password_hash FROM users WHERE login = %s",
-        (payload.login.strip().lower(),),
+        (login_name.strip().lower(),),
     ).fetchone()
     try:
-        hasher.verify(row["password_hash"] if row else DUMMY_HASH, payload.password)
+        hasher.verify(row["password_hash"] if row else DUMMY_HASH, password)
     except VerifyMismatchError:
         row = None
     if row is None:
         fail(401, "INVALID_CREDENTIALS", "Проверьте логин и пароль.")
-    now = datetime.now(UTC)
+    return row
+
+
+def create_auth_session(conn: Db, row: dict, now: datetime, lifetime: timedelta) -> dict:
     conn.execute("DELETE FROM auth_sessions WHERE expires_at <= %s", (now,))
-    row.update(auth_id=uuid4(), refresh_id=uuid4(), expires_at=now + REFRESH_LIFETIME)
+    row.update(auth_id=uuid4(), refresh_id=uuid4(), expires_at=now + lifetime)
     conn.execute(
         "INSERT INTO auth_sessions (id, user_id, refresh_id, expires_at) VALUES (%s, %s, %s, %s)",
         (row["auth_id"], row["id"], row["refresh_id"], row["expires_at"]),
     )
+    return row
+
+
+@router.post("/login")
+def login(payload: Login, request: Request, response: Response, conn: Db) -> Tokens:
+    row = verify_credentials(conn, payload.login, payload.password)
+    now = datetime.now(UTC)
+    create_auth_session(conn, row, now, REFRESH_LIFETIME)
     return issue_tokens(request, response, row, now)
 
 
