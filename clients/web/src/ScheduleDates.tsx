@@ -36,10 +36,12 @@ export function ScheduleDates({ day, weekly, disabled, onDay, onWeekly }: {
       <button className="icon-button outline" onClick={() => onDay(shiftMoscowDate(day, weekly ? 7 : 1))}
         disabled={disabled} aria-label={weekly ? 'Следующая неделя' : 'Следующий день'}>›</button>
     </div>
-    <select aria-label="Период расписания" value={weekly ? 'week' : 'day'}
-      disabled={disabled} onChange={event => onWeekly(event.target.value === 'week')}>
-      <option value="week">Неделя</option><option value="day">День</option>
-    </select>
+    <div className="select-control">
+      <select aria-label="Период расписания" value={weekly ? 'week' : 'day'}
+        disabled={disabled} onChange={event => onWeekly(event.target.value === 'week')}>
+        <option value="week">Неделя</option><option value="day">День</option>
+      </select>
+    </div>
     <button className="button secondary" onClick={() => onDay(moscowDate())} disabled={disabled || day === moscowDate()}>Сегодня</button>
   </div>
 }

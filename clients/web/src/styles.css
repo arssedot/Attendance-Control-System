@@ -79,8 +79,8 @@ h3 { font-size: 1rem; }
 }
 .button { padding: 8px 14px; }
 .icon-button { padding: 0; min-width: 42px; }
-.button.primary { color: white; background: #213b8a; border-color: #213b8a; }
-.button.primary:hover:not(:disabled) { background: #242f5e; }
+.button.primary { color: var(--primary-ink, white); background: var(--primary, #213b8a); border-color: var(--primary, #213b8a); }
+.button.primary:hover:not(:disabled) { background: var(--primary-hover, #242f5e); }
 .button.secondary, .icon-button.outline { border-color: var(--line); background: var(--surface); }
 .button.danger { color: var(--danger); background: var(--danger-soft); }
 .button.danger:hover:not(:disabled) { border-color: currentColor; }
@@ -95,7 +95,14 @@ h3 { font-size: 1rem; }
   border: 1px solid var(--line); background: var(--surface);
 }
 .date-controls input { inline-size: 10.5rem; flex: none; font-size: .88rem; font-variant-numeric: tabular-nums; }
-.date-controls select { inline-size: auto; flex: none; }
+.select-control { position: relative; min-inline-size: 0; }
+.select-control::after {
+  content: ""; position: absolute; inset-inline-end: 12px; top: 50%; width: 7px; height: 7px;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
+.select-control > select { appearance: none; inline-size: 100%; padding-inline-end: 29px; }
+.select-control > select:focus-visible { outline-offset: -2px; }
 .boot { min-height: 100vh; display: grid; justify-items: center; align-content: center; gap: 14px; color: var(--muted); }
 .login-page { min-height: 100vh; display: grid; grid-template-rows: auto 1fr auto; }
 .login-header { display: flex; justify-content: space-between; align-items: center; padding: 25px clamp(18px, 5vw, 70px); }
@@ -234,6 +241,12 @@ th { color: var(--muted); background: var(--surface-soft); font-size: .79rem; }
 .dashboard-footer { display: flex; align-items: center; gap: 6px; font-size: .78rem; color: var(--muted); }
 
 .terminal-card {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  inline-size: min(100%, 520px);
+}
+:root:not([data-app="telegram"]) .terminal-card {
   color-scheme: dark;
   --surface: #182332;
   --surface-soft: #232f40;
@@ -243,10 +256,6 @@ th { color: var(--muted); background: var(--surface-soft); font-size: .79rem; }
   --accent: #c1d3f3;
   --danger: #ffc9be;
   --danger-soft: #3a2a2d;
-  background: var(--surface);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  inline-size: min(100%, 520px);
 }
 .terminal-card h1 { font-family: Consolas, "Courier New", monospace; font-weight: 700; font-size: clamp(1.45rem, 5vw, 2rem); }
 .terminal-card .credentials { display: grid; gap: 16px; }
@@ -264,8 +273,11 @@ th { color: var(--muted); background: var(--surface-soft); font-size: .79rem; }
 .terminal-card .prompt-line:focus-within { outline: 1px solid var(--accent); outline-offset: 3px; }
 .terminal-card .prompt-line input:focus-visible { outline: none; }
 .terminal-card .credential-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.terminal-card .button.primary { color: #172236; background: #c1d3f3; border-color: #c1d3f3; }
-.terminal-card .button.primary:hover:not(:disabled) { background: #d8e2f5; }
+:root:not([data-app="telegram"]) .terminal-card .button.primary {
+  --primary-ink: #172236;
+  --primary: #c1d3f3;
+  --primary-hover: #d8e2f5;
+}
 @media (prefers-reduced-motion: no-preference) {
   .credential-step { animation: credential-step-in 180ms ease-out both; }
 }

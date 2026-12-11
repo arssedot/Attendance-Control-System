@@ -10,7 +10,7 @@ import { lessonDay, ScheduleDates, scheduleDateLabel, schedulePath } from './Sch
 import { ScheduleDays } from './ScheduleDays'
 
 export function StudentDashboard({
-  user, themeControl, onLogout, request = authorized, locate = currentPosition, onScan, screenError, exitLabel = 'Выйти',
+  user, themeControl, onLogout, request = authorized, locate = currentPosition, onScan, screenError,
 }: {
   user: User
   themeControl: ReactNode
@@ -19,7 +19,6 @@ export function StudentDashboard({
   locate?: typeof currentPosition
   onScan?: () => void
   screenError?: string
-  exitLabel?: string
 }) {
   const [day, setDay] = useState(moscowDate)
   const [weekly, setWeekly] = useState(true)
@@ -87,41 +86,48 @@ export function StudentDashboard({
     setNotice(`Отметка сохранена в ${timeLabel(mark.created_at)} · ${statusLabel(mark.status)}`)
   }
 
-  return <div className="app-shell">
-    <aside className="sidebar">
+  const navigation = <nav aria-label="Кабинет студента">
+    <button className={tab === 'schedule' ? 'nav-item active' : 'nav-item'} disabled={pending}
+      aria-current={tab === 'schedule' ? 'page' : undefined}
+      onClick={() => setTab('schedule')}>Расписание</button>
+    <button className={tab === 'history' ? 'nav-item active' : 'nav-item'} disabled={pending}
+      aria-current={tab === 'history' ? 'page' : undefined}
+      onClick={() => setTab('history')}>История</button>
+  </nav>
+  const exit = <button className="nav-item" disabled={pending} onClick={() => void run(onLogout)}>Выйти</button>
+  const dates = tab === 'schedule' && <ScheduleDates day={day} weekly={weekly} disabled={pending}
+    onDay={setDay} onWeekly={setWeekly} />
+
+  return <div className={onScan ? 'telegram-dashboard' : 'app-shell'}>
+    {onScan ? <header className="telegram-dashboard-header">
+      <strong className="telegram-account">{user.display_name}</strong>
+      {exit}
+      {navigation}
+      {themeControl}
+    </header> : <aside className="sidebar">
       <Brand />
-      <nav aria-label="Кабинет студента">
-        <button className={tab === 'schedule' ? 'nav-item active' : 'nav-item'} disabled={pending}
-          aria-current={tab === 'schedule' ? 'page' : undefined}
-          onClick={() => setTab('schedule')}>Расписание</button>
-        <button className={tab === 'history' ? 'nav-item active' : 'nav-item'} disabled={pending}
-          aria-current={tab === 'history' ? 'page' : undefined}
-          onClick={() => setTab('history')}>История</button>
-      </nav>
-      <div className="sidebar-footer">
-        <button className="nav-item" disabled={pending} onClick={() => void run(onLogout)}>{exitLabel}</button>
-      </div>
-    </aside>
+      {navigation}
+      <div className="sidebar-footer">{exit}</div>
+    </aside>}
     <div className="workspace">
-      <header className="topbar"><span className="topbar-label">Кабинет студента</span>
+      {!onScan && <header className="topbar"><span className="topbar-label">Кабинет студента</span>
         <div className="topbar-actions">
-          {onScan && <button className="button primary" disabled={pending} onClick={onScan}>Сканировать QR</button>}
           {themeControl}<strong>{user.display_name}</strong>
         </div>
-      </header>
+      </header>}
       <main className="content">
         <div className="page-heading">
-          <div><h1>{tab === 'schedule' ? 'Расписание' : 'История посещаемости'}</h1>
-            <p>{tab === 'schedule' ? 'Время занятий указано по Москве.' : 'Ваши сохранённые отметки.'}</p>
+          <div><h1>{tab === 'schedule' ? 'Расписание' : onScan ? 'История' : 'История посещаемости'}</h1>
+            {!onScan && <p>{tab === 'schedule' ? 'Время занятий указано по Москве.' : 'Ваши сохранённые отметки.'}</p>}
           </div>
-          {tab === 'schedule' && <ScheduleDates day={day} weekly={weekly} disabled={pending}
-            onDay={setDay} onWeekly={setWeekly} />}
+          {onScan ? <button className="button primary" disabled={pending} onClick={onScan}>Сканировать QR</button> : dates}
         </div>
+        {onScan && dates}
         {(error || screenError) && <ErrorNotice message={error || screenError || ''} />}
         {notice && <p className="check-in-result" role="status">{notice}</p>}
         <section className="panel" aria-busy={!loaded || pending}>
           <div className="panel-heading">
-            {tab === 'schedule' ? <div><h2>Занятия</h2><p>{scheduleDateLabel(day, weekly)}
+            {tab === 'schedule' ? <div><h2>Занятия</h2><p>{scheduleDateLabel(day, weekly)}{onScan && ' · МСК'}
               {lessons.some(item => item.source === 'UNN') && <> · <a href="https://rasp.unn.ru/" target="_blank" rel="noreferrer">ННГУ</a></>}
             </p></div> : <h2>Отметки</h2>}
             <button className="button secondary end" disabled={!loaded || pending}

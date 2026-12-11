@@ -9,7 +9,14 @@ from urllib.parse import parse_qsl
 from fastapi import APIRouter, Header, Request, Response
 from pydantic import Field
 
-from .auth import ACCESS_LIFETIME, create_auth_session, issue_access, verify_credentials
+from .auth import (
+    ACCESS_LIFETIME,
+    Student,
+    create_auth_session,
+    issue_access,
+    revoke_auth_session,
+    verify_credentials,
+)
 from .config import Settings
 from .db import Db
 from .errors import fail
@@ -100,6 +107,13 @@ def link(payload: TelegramLink, request: Request, conn: Db) -> Tokens:
     if not matched:
         fail(409, "TELEGRAM_LINK_CONFLICT", "Эта учётная запись Attendance или профиль Telegram уже привязаны.")
     return issue_access(request, create_auth_session(conn, row, now, ACCESS_LIFETIME), now)
+
+
+@router.post("/auth/telegram/logout", status_code=204)
+def logout(request: Request, conn: Db, user: Student) -> Response:
+    require_telegram(request.app.state.settings)
+    revoke_auth_session(conn, user["auth_id"], user["id"])
+    return Response(status_code=204)
 
 
 @router.post("/telegram/webhook", include_in_schema=False, response_model=None)
