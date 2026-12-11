@@ -5,9 +5,11 @@ import {
 import { Brand, ErrorNotice, messageOf } from './App'
 import { authorized, login, logout, refresh } from './auth'
 import { CredentialsForm } from './CredentialsForm'
+import { SettingsButton, usePreferences } from './Preferences'
 import { QrConfirmation } from './QrConfirmation'
 
 export function StudentCheckIn() {
+  const { t } = usePreferences()
   const [token] = useState(() => attendanceQrToken(new URLSearchParams(location.hash.slice(1)).get('code') ?? ''))
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(Boolean(token))
@@ -51,22 +53,21 @@ export function StudentCheckIn() {
   }
 
   return <div className="login-page">
-    <header className="login-header"><Brand /></header>
+    <header className="login-header"><Brand /><SettingsButton /></header>
     <main className="login-main">
       <section className={`panel login-card check-in-card${token && !user ? ' terminal-card' : ''}`}>
-        <h1>Подтверждение присутствия</h1>
+        <h1>{t('Подтверждение присутствия')}</h1>
         {!token ? <ErrorNotice message="Откройте QR-код занятия с экрана преподавателя." />
-          : loading ? <p role="status" className="muted">Подключаемся…</p>
+          : loading ? <p role="status" className="muted">{t('Подключаемся…')}</p>
             : !user ? <>
-              <p className="muted">Войдите под своей учётной записью студента.</p>
+              <p className="muted">{t('Войдите под своей учётной записью студента.')}</p>
               <CredentialsForm initialMessage={error} onEnter={enter} />
             </> : <>
-              <QrConfirmation user={user} token={token} request={authorized} actionLabel="Сменить аккаунт"
+              <QrConfirmation user={user} token={token} request={authorized} actionLabel={t('Сменить аккаунт')}
                 actionBusy={busy} onAction={() => void switchAccount()} />
               {error && <ErrorNotice message={error} />}
             </>}
       </section>
     </main>
-    <footer className="login-footer">Attendance</footer>
   </div>
 }

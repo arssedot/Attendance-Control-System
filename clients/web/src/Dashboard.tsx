@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   type AuthorizedRequest, type Lesson, type RosterMark, type Session, type User,
   methodLabel, moscowDate, readPage, readSchedule, statusLabel, timeLabel,
@@ -8,6 +8,7 @@ import { authorized } from './auth'
 import { SessionPanel } from './SessionPanel'
 import { MarkLocationDialog } from './MarkLocationDialog'
 import { LessonEditor } from './LessonEditor'
+import { SettingsButton, usePreferences } from './Preferences'
 import { ScheduleDates, scheduleDateLabel, schedulePath } from './ScheduleDates'
 import { ScheduleDays } from './ScheduleDays'
 
@@ -21,6 +22,7 @@ function LessonList({ lessons, selected, onSelect, onEdit, onQr, weekly }: {
   onQr?: (lesson: Lesson) => void
   weekly: boolean
 }) {
+  const { t } = usePreferences()
   return <ScheduleDays lessons={lessons} weekly={weekly} renderLesson={lesson =>
     <li key={lesson.id} className="teacher-lesson">
       <button className={`lesson ${selected === lesson.id ? 'chosen' : ''}`} aria-pressed={selected === lesson.id}
@@ -30,35 +32,35 @@ function LessonList({ lessons, selected, onSelect, onEdit, onQr, weekly }: {
         </div>
         <div className="lesson-body">
           <strong>{lesson.subject}</strong>
-          <span className="lesson-meta">{lesson.group_name}<span>·</span>
-            {lesson.building_name}{lesson.room === '—' ? '' : `, ауд. ${lesson.room}`}</span>
-          {lesson.teacher_managed && <span className="lesson-meta">{lesson.source === 'UNN' ? 'Изменено в Attendance' : 'Добавлено вручную'}</span>}
+          <span className="lesson-meta">{t(lesson.group_name)}<span>·</span>
+            {t(lesson.building_name)}{lesson.room === '—' ? '' : `, ${t('ауд.')} ${lesson.room}`}</span>
+          {lesson.teacher_managed && <span className="lesson-meta">{lesson.source === 'UNN' ? t('Изменено в Attendance') : t('Добавлено вручную')}</span>}
           {lesson.session_state && <span className={`badge lesson-status ${lesson.session_state === 'ACTIVE' ? 'positive' : ''}`}>
-            {sessionLabels[lesson.session_state]}
+            {t(sessionLabels[lesson.session_state])}
           </span>}
         </div>
       </button>
       {onQr && <div className="lesson-actions">
-        {onEdit && <button className="icon-button lesson-action" type="button" aria-label="Изменить занятие"
-          title={lesson.session_id ? 'Занятие можно изменить до первого выпуска QR' : 'Изменить занятие'}
+        {onEdit && <button className="icon-button lesson-action" type="button" aria-label={t('Изменить занятие')}
+          title={lesson.session_id ? t('Занятие можно изменить до первого выпуска QR') : t('Изменить занятие')}
           disabled={Boolean(lesson.session_id)} onClick={() => onEdit(lesson)}>
           <span className="lesson-action-dots" aria-hidden="true">⋯</span>
         </button>}
-        <button className="icon-button lesson-action" type="button" aria-label="QR-код"
-          title="Открыть QR-код занятия" onClick={() => onQr(lesson)}>
+        <button className="icon-button lesson-action" type="button" aria-label={t('QR-код')}
+          title={t('Открыть QR-код занятия')} onClick={() => onQr(lesson)}>
           <span className="lesson-qr-icon" aria-hidden="true"><i /><i /><i /><i /></span>
         </button>
       </div>}
     </li>} />
 }
 
-export function Dashboard({ user, themeControl, onLogout, request = authorized, telegram = false }: {
+export function Dashboard({ user, onLogout, request = authorized, telegram = false }: {
   user: User
-  themeControl: ReactNode
   onLogout: () => Promise<void>
   request?: AuthorizedRequest
   telegram?: boolean
 }) {
+  const { t, locale } = usePreferences()
   const [tab, setTab] = useState<'schedule' | 'attendance'>('schedule')
   const [day, setDay] = useState(moscowDate)
   const [weekly, setWeekly] = useState(true)
@@ -133,21 +135,20 @@ export function Dashboard({ user, themeControl, onLogout, request = authorized, 
     }
   }
 
-  const navigation = <nav aria-label="Кабинет преподавателя">
+  const navigation = <nav aria-label={t('Кабинет преподавателя')}>
     <button className={tab === 'schedule' ? 'nav-item active' : 'nav-item'} aria-current={tab === 'schedule' ? 'page' : undefined}
-      onClick={() => setTab('schedule')}>Расписание</button>
+      onClick={() => setTab('schedule')}>{t('Расписание')}</button>
     <button className={tab === 'attendance' ? 'nav-item active' : 'nav-item'} aria-current={tab === 'attendance' ? 'page' : undefined}
-      onClick={() => setTab('attendance')}>{telegram ? 'Журнал' : 'Посещаемость'}</button>
+      onClick={() => setTab('attendance')}>{telegram ? t('Журнал') : t('Посещаемость')}</button>
   </nav>
-  const exit = <button className="nav-item" onClick={() => void signOut()} disabled={logoutBusy}>Выйти</button>
+  const exit = <button className="nav-item" onClick={() => void signOut()} disabled={logoutBusy}>{t('Выйти')}</button>
   const dates = <ScheduleDates day={day} weekly={weekly} disabled={busy} onDay={setDay} onWeekly={setWeekly} />
 
   return <div className={telegram ? 'telegram-dashboard' : 'app-shell'}>
     {telegram ? <header className="telegram-dashboard-header">
       <strong className="telegram-account">{user.display_name}</strong>
-      {exit}
+      <div className="telegram-account-actions"><SettingsButton />{exit}</div>
       {navigation}
-      {themeControl}
     </header> : <aside className="sidebar">
       <Brand />
       {navigation}
@@ -155,52 +156,51 @@ export function Dashboard({ user, themeControl, onLogout, request = authorized, 
     </aside>}
     <div className="workspace">
       {!telegram && <header className="topbar">
-        <span className="topbar-label">Кабинет преподавателя</span>
-        <div className="topbar-actions">{themeControl}
-          <span className="user-name">{user.display_name}</span>
+        <span className="topbar-label">{t('Кабинет преподавателя')}</span>
+        <div className="topbar-actions">
+          <strong className="cabinet-user">{user.display_name}</strong><SettingsButton />
         </div>
       </header>}
       <main className="content">
         <div className="page-heading">
           <div>
-            <h1>{tab === 'schedule' ? 'Расписание' : 'Посещаемость'}</h1>
-            {!telegram && <p>{tab === 'schedule' ? 'Открывайте регистрацию на занятия и показывайте QR-код группе.' : 'Выберите занятие, чтобы посмотреть сохранённые отметки.'}</p>}
+            <h1>{tab === 'schedule' ? t('Расписание') : t('Посещаемость')}</h1>
           </div>
           {!telegram && dates}
         </div>
         {telegram && dates}
         {error && <ErrorNotice message={error} />}
         <div className="dashboard-grid">
-          <section className="panel schedule-panel" aria-label="Занятия за выбранный период" aria-busy={!loaded}>
+          <section className="panel schedule-panel" aria-label={t('Занятия за выбранный период')} aria-busy={!loaded}>
             <div className="panel-heading schedule-heading">
-              <div><h2>Занятия</h2><p>{scheduleDateLabel(day, weekly)}{visible.some(item => item.source === 'UNN') && <>
-                {' · '}<a href="https://rasp.unn.ru/" target="_blank" rel="noreferrer">ННГУ</a>
+              <div><h2>{t('Занятия')}</h2><p>{scheduleDateLabel(day, weekly, locale)}{visible.some(item => item.source === 'UNN') && <>
+                {' · '}<a href="https://rasp.unn.ru/" target="_blank" rel="noreferrer">{t('ННГУ')}</a>
               </>}</p></div>
               <div className="schedule-tools">
                 {tab === 'schedule' && <button className="button secondary" onClick={() => setEditor({ lesson: null })}>
-                  <span className="schedule-add-mark" aria-hidden="true">+</span>Добавить занятие
+                  <span className="schedule-add-mark" aria-hidden="true">+</span>{t('Добавить занятие')}
                 </button>}
                 <button className="button secondary" onClick={() => setReload(value => value + 1)} disabled={!loaded || busy}
-                  aria-label="Обновить расписание">Обновить</button>
+                  aria-label={t('Обновить расписание')}>{t('Обновить')}</button>
               </div>
             </div>
-            {sourceMessage && <p className="empty-inline" role="status">{sourceMessage}</p>}
-            {!loaded ? <p className="empty-inline" role="status">Загружаем расписание…</p> : visible.length ? (
+            {sourceMessage && <p className="empty-inline" role="status">{t(sourceMessage)}</p>}
+            {!loaded ? <p className="empty-inline" role="status">{t('Загружаем расписание…')}</p> : visible.length ? (
               <LessonList lessons={visible} selected={lesson?.id ?? null} onSelect={setSelection} weekly={weekly}
                 onEdit={tab === 'schedule' ? lesson => setEditor({ lesson }) : undefined}
                 onQr={tab === 'schedule' ? lesson => { setSelection(lesson.id); setQrTarget({ id: lesson.id }) } : undefined} />
-            ) : !sourceMessage && <div className="empty-state"><h3>{tab === 'schedule' ? 'Занятий нет' : 'Сессий пока нет'}</h3>
-              <p>Выберите другую дату.</p></div>}
-            {loaded && hasMore && <button className="button secondary more" disabled={busy} onClick={() => void loadMore()}>Ещё занятия</button>}
+            ) : !sourceMessage && <div className="empty-state"><h3>{tab === 'schedule' ? t('Занятий нет') : t('Сессий пока нет')}</h3>
+              <p>{t('Выберите другую дату.')}</p></div>}
+            {loaded && hasMore && <button className="button secondary more" disabled={busy} onClick={() => void loadMore()}>{t('Ещё занятия')}</button>}
           </section>
           {loaded && lesson && tab === 'schedule'
             ? <SessionPanel key={lesson.id} panelRef={sessionPanel} lesson={lesson} request={request} onUpdate={updateSession} />
             : loaded && lesson?.session_id
               ? <div className="side-panel"><Roster key={lesson.session_id} sessionId={lesson.session_id} request={request} /></div>
-              : <section className="panel empty-state side-panel"><h2>Сессия занятия</h2><p>Выберите занятие в расписании.</p></section>}
+              : <section className="panel empty-state side-panel"><h2>{t('Сессия занятия')}</h2><p>{t('Выберите занятие в расписании.')}</p></section>}
           {loaded && lesson?.session_id && tab === 'schedule' && <Roster key={lesson.session_id} sessionId={lesson.session_id} request={request} />}
         </div>
-        <footer className="dashboard-footer">Московское время</footer>
+        <footer className="dashboard-footer">{t('Московское время')}</footer>
       </main>
     </div>
     {editor && <LessonEditor lesson={editor.lesson} day={day} request={request} onClose={() => setEditor(null)} onSave={saved => {
@@ -213,6 +213,7 @@ export function Dashboard({ user, themeControl, onLogout, request = authorized, 
 }
 
 function Roster({ sessionId, request }: { sessionId: string; request: AuthorizedRequest }) {
+  const { t } = usePreferences()
   const [rows, setRows] = useState<RosterMark[]>([])
   const [selectedPoint, setSelectedPoint] = useState<RosterMark | null>(null)
   const [error, setError] = useState('')
@@ -250,22 +251,22 @@ function Roster({ sessionId, request }: { sessionId: string; request: Authorized
 
   return <section className="panel roster" aria-busy={busy}>
     <div className="panel-heading">
-      <div><h2>Отметки студентов</h2><p>{busy ? 'Обновляем список…' : `В списке: ${rows.length}`}</p></div>
-      <button className="button secondary end" disabled={busy} onClick={() => setRevision(value => value + 1)}>Обновить</button>
+      <div><h2>{t('Отметки студентов')}</h2><p>{busy ? t('Обновляем список…') : `${t('В списке:')} ${rows.length}`}</p></div>
+      <button className="button secondary end" disabled={busy} onClick={() => setRevision(value => value + 1)}>{t('Обновить')}</button>
     </div>
     {error && <ErrorNotice message={error} />}
-    {rows.length > 0 ? <div className="table-scroll"><table aria-label="Отметки студентов">
-      <thead><tr><th>Студент</th><th>Время</th><th>Способ</th><th>Статус</th></tr></thead>
+    {rows.length > 0 ? <div className="table-scroll"><table aria-label={t('Отметки студентов')}>
+      <thead><tr><th>{t('Студент')}</th><th>{t('Время')}</th><th>{t('Способ')}</th><th>{t('Статус')}</th></tr></thead>
       <tbody>{rows.map(row => <tr key={row.student_id}>
         <td>{row.student_name}</td><td>{timeLabel(row.created_at)}</td><td>
-          {methodLabel(row.method)}
-          {row.has_location && <button className="location-link" onClick={() => setSelectedPoint(row)}>Показать точку</button>}
-          {row.method === 'GEO' && !row.has_location && <span className="location-caption">Точка недоступна</span>}
+          {t(methodLabel(row.method))}
+          {row.has_location && <button className="location-link" onClick={() => setSelectedPoint(row)}>{t('Показать точку')}</button>}
+          {row.method === 'GEO' && !row.has_location && <span className="location-caption">{t('Точка недоступна')}</span>}
         </td>
-        <td><span className={`badge ${row.status === 'PRESENT' ? 'positive' : 'warning'}`}>{statusLabel(row.status)}</span></td>
+        <td><span className={`badge ${row.status === 'PRESENT' ? 'positive' : 'warning'}`}>{t(statusLabel(row.status))}</span></td>
       </tr>)}</tbody>
-    </table></div> : !busy && !error && <p className="empty-inline">Студенты ещё не отметились.</p>}
-    {hasMore && <button className="button secondary more" onClick={() => void loadMore()} disabled={busy}>Ещё отметки</button>}
+    </table></div> : !busy && !error && <p className="empty-inline">{t('Студенты ещё не отметились.')}</p>}
+    {hasMore && <button className="button secondary more" onClick={() => void loadMore()} disabled={busy}>{t('Ещё отметки')}</button>}
     {selectedPoint && <MarkLocationDialog row={selectedPoint} request={request} onClose={() => setSelectedPoint(null)} />}
   </section>
 }

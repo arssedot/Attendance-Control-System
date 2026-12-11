@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import {
   type AuthorizedRequest, type HistoryMark, type Lesson, type Mark, type User,
   methodLabel, moscowDate, readPage, readSchedule, statusLabel, timeLabel,
@@ -6,20 +6,21 @@ import {
 import { Brand, ErrorNotice, messageOf } from './App'
 import { authorized } from './auth'
 import { currentPosition } from './geolocation'
+import { SettingsButton, usePreferences } from './Preferences'
 import { lessonDay, ScheduleDates, scheduleDateLabel, schedulePath } from './ScheduleDates'
 import { ScheduleDays } from './ScheduleDays'
 
 export function StudentDashboard({
-  user, themeControl, onLogout, request = authorized, locate = currentPosition, onScan, screenError,
+  user, onLogout, request = authorized, locate = currentPosition, onScan, screenError,
 }: {
   user: User
-  themeControl: ReactNode
   onLogout: () => Promise<void>
   request?: AuthorizedRequest
   locate?: typeof currentPosition
   onScan?: () => void
   screenError?: string
 }) {
+  const { t, locale } = usePreferences()
   const [day, setDay] = useState(moscowDate)
   const [weekly, setWeekly] = useState(true)
   const [tab, setTab] = useState<'schedule' | 'history'>('schedule')
@@ -30,7 +31,7 @@ export function StudentDashboard({
   const [hasMore, setHasMore] = useState(false)
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<Mark | null>(null)
   const [sourceMessage, setSourceMessage] = useState('')
   const path = tab === 'schedule' ? schedulePath(day, weekly) : '/student/attendance'
 
@@ -38,7 +39,7 @@ export function StudentDashboard({
     let active = true
     setLoaded(false)
     setError('')
-    setNotice('')
+    setNotice(null)
     setSourceMessage('')
     const loading = tab === 'schedule'
       ? readSchedule(request, path, () => active, setSourceMessage).then(rows => {
@@ -61,7 +62,7 @@ export function StudentDashboard({
   async function run(action: () => Promise<void>) {
     setPending(true)
     setError('')
-    setNotice('')
+    setNotice(null)
     try { await action() } catch (cause) { setError(messageOf(cause)) } finally { setPending(false) }
   }
 
@@ -83,58 +84,58 @@ export function StudentDashboard({
       method: 'POST', body: { schedule_id: lesson.id, ...point },
     })
     setLessons(rows => rows.map(item => item.id === lesson.id ? { ...item, marked: true } : item))
-    setNotice(`Отметка сохранена в ${timeLabel(mark.created_at)} · ${statusLabel(mark.status)}`)
+    setNotice(mark)
   }
 
-  const navigation = <nav aria-label="Кабинет студента">
+  const navigation = <nav aria-label={t('Кабинет студента')}>
     <button className={tab === 'schedule' ? 'nav-item active' : 'nav-item'} disabled={pending}
       aria-current={tab === 'schedule' ? 'page' : undefined}
-      onClick={() => setTab('schedule')}>Расписание</button>
+      onClick={() => setTab('schedule')}>{t('Расписание')}</button>
     <button className={tab === 'history' ? 'nav-item active' : 'nav-item'} disabled={pending}
       aria-current={tab === 'history' ? 'page' : undefined}
-      onClick={() => setTab('history')}>История</button>
+      onClick={() => setTab('history')}>{t('История')}</button>
   </nav>
-  const exit = <button className="nav-item" disabled={pending} onClick={() => void run(onLogout)}>Выйти</button>
+  const exit = <button className="nav-item" disabled={pending} onClick={() => void run(onLogout)}>{t('Выйти')}</button>
   const dates = tab === 'schedule' && <ScheduleDates day={day} weekly={weekly} disabled={pending}
     onDay={setDay} onWeekly={setWeekly} />
 
   return <div className={onScan ? 'telegram-dashboard' : 'app-shell'}>
     {onScan ? <header className="telegram-dashboard-header">
       <strong className="telegram-account">{user.display_name}</strong>
-      {exit}
+      <div className="telegram-account-actions"><SettingsButton />{exit}</div>
       {navigation}
-      {themeControl}
     </header> : <aside className="sidebar">
       <Brand />
       {navigation}
       <div className="sidebar-footer">{exit}</div>
     </aside>}
     <div className="workspace">
-      {!onScan && <header className="topbar"><span className="topbar-label">Кабинет студента</span>
+      {!onScan && <header className="topbar"><span className="topbar-label">{t('Кабинет студента')}</span>
         <div className="topbar-actions">
-          {themeControl}<strong>{user.display_name}</strong>
+          <strong className="cabinet-user">{user.display_name}</strong><SettingsButton />
         </div>
       </header>}
       <main className="content">
         <div className="page-heading">
-          <div><h1>{tab === 'schedule' ? 'Расписание' : onScan ? 'История' : 'История посещаемости'}</h1>
-            {!onScan && <p>{tab === 'schedule' ? 'Время занятий указано по Москве.' : 'Ваши сохранённые отметки.'}</p>}
+          <div><h1>{tab === 'schedule' ? t('Расписание') : onScan ? t('История') : t('История посещаемости')}</h1>
           </div>
-          {onScan ? <button className="button primary" disabled={pending} onClick={onScan}>Сканировать QR</button> : dates}
+          {onScan ? <button className="button primary" disabled={pending} onClick={onScan}>{t('Сканировать QR')}</button> : dates}
         </div>
         {onScan && dates}
         {(error || screenError) && <ErrorNotice message={error || screenError || ''} />}
-        {notice && <p className="check-in-result" role="status">{notice}</p>}
+        {notice && <p className="check-in-result" role="status">
+          {t('Отметка сохранена в')} {timeLabel(notice.created_at)} · {t(statusLabel(notice.status))}
+        </p>}
         <section className="panel" aria-busy={!loaded || pending}>
           <div className="panel-heading">
-            {tab === 'schedule' ? <div><h2>Занятия</h2><p>{scheduleDateLabel(day, weekly)}{onScan && ' · МСК'}
-              {lessons.some(item => item.source === 'UNN') && <> · <a href="https://rasp.unn.ru/" target="_blank" rel="noreferrer">ННГУ</a></>}
-            </p></div> : <h2>Отметки</h2>}
+            {tab === 'schedule' ? <div><h2>{t('Занятия')}</h2><p>{scheduleDateLabel(day, weekly, locale)} · {t('МСК')}
+              {lessons.some(item => item.source === 'UNN') && <> · <a href="https://rasp.unn.ru/" target="_blank" rel="noreferrer">{t('ННГУ')}</a></>}
+            </p></div> : <h2>{t('Отметки')}</h2>}
             <button className="button secondary end" disabled={!loaded || pending}
-              onClick={() => setRevision(value => value + 1)}>Обновить</button>
+              onClick={() => setRevision(value => value + 1)}>{t('Обновить')}</button>
           </div>
-          {sourceMessage && <p className="empty-inline" role="status">{sourceMessage}</p>}
-          {!loaded ? <p className="empty-inline" role="status">Загружаем…</p>
+          {sourceMessage && <p className="empty-inline" role="status">{t(sourceMessage)}</p>}
+          {!loaded ? <p className="empty-inline" role="status">{t('Загружаем…')}</p>
             : tab === 'schedule' ? (lessons.length ? <ScheduleDays lessons={lessons} weekly={weekly}
               renderLesson={lesson => <li className="lesson student-lesson" key={lesson.id}>
                 <div className="lesson-time">
@@ -142,25 +143,25 @@ export function StudentDashboard({
                 </div>
                 <div className="lesson-body">
                   <strong>{lesson.subject}</strong>
-                  <span className="lesson-meta">{lesson.teacher_name} · {lesson.group_name}</span>
-                  <span className="lesson-meta">{lesson.building_name}
-                    {lesson.room === '—' ? '' : `, ауд. ${lesson.room}`}</span>
+                  <span className="lesson-meta">{t(lesson.teacher_name)} · {t(lesson.group_name)}</span>
+                  <span className="lesson-meta">{t(lesson.building_name)}
+                    {lesson.room === '—' ? '' : `, ${t('ауд.')} ${lesson.room}`}</span>
                 </div>
-                {lesson.marked ? <span className="badge positive">Отметка сохранена</span>
+                {lesson.marked ? <span className="badge positive">{t('Отметка сохранена')}</span>
                   : lesson.session_state === 'ACTIVE' && <button className="button secondary" disabled={pending}
-                    onClick={() => void run(() => register(lesson))}>Отметиться по геолокации</button>}
-              </li>} /> : !sourceMessage && <p className="empty-inline">На выбранный период занятий нет.</p>)
+                    onClick={() => void run(() => register(lesson))}>{t('Отметиться по геолокации')}</button>}
+              </li>} /> : !sourceMessage && <p className="empty-inline">{t('На выбранный период занятий нет.')}</p>)
               : (marks.length ? <ul className="lesson-list">
                 {marks.map(mark => <li className="lesson student-lesson" key={mark.session_id}>
                   <div className="lesson-time">
-                    <span>{lessonDay.format(new Date(mark.created_at))}</span><strong>{timeLabel(mark.created_at)}</strong>
+                    <span>{lessonDay(mark.created_at, locale)}</span><strong>{timeLabel(mark.created_at)}</strong>
                   </div>
-                  <div className="lesson-body"><strong>{mark.subject}</strong><span className="lesson-meta">{methodLabel(mark.method)}</span></div>
-                  <span className="badge">{statusLabel(mark.status)}</span>
+                  <div className="lesson-body"><strong>{mark.subject}</strong><span className="lesson-meta">{t(methodLabel(mark.method))}</span></div>
+                  <span className="badge">{t(statusLabel(mark.status))}</span>
                 </li>)}
-              </ul> : <p className="empty-inline">Отметок пока нет.</p>)}
+              </ul> : <p className="empty-inline">{t('Отметок пока нет.')}</p>)}
           {loaded && hasMore && <button className="button secondary more" disabled={pending}
-            onClick={() => void run(loadMore)}>Показать ещё</button>}
+            onClick={() => void run(loadMore)}>{t('Показать ещё')}</button>}
         </section>
       </main>
     </div>

@@ -27,6 +27,7 @@ AUTH_ROW = """
     FROM auth_sessions a JOIN users u ON u.id = a.user_id
     WHERE a.id = %s AND a.user_id = %s AND a.expires_at > clock_timestamp()
 """
+OptionalBearer = Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))]
 
 
 def token_claims(request: Request, encoded: str, kind: str) -> dict:
@@ -73,7 +74,7 @@ def issue_tokens(request: Request, response: Response, row: dict, now: datetime)
 
 def current_user(
     request: Request, conn: Db,
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+    credentials: OptionalBearer,
 ) -> dict:
     if credentials is None:
         unauthenticated()
@@ -133,6 +134,8 @@ def revoke_auth_session(conn: Db, session_id: UUID, user_id: UUID) -> None:
 def login(payload: Login, request: Request, response: Response, conn: Db) -> Tokens:
     row = verify_credentials(conn, payload.login, payload.password)
     now = datetime.now(UTC)
+    if not payload.remember:
+        return issue_access(request, create_auth_session(conn, row, now, ACCESS_LIFETIME), now)
     create_auth_session(conn, row, now, REFRESH_LIFETIME)
     return issue_tokens(request, response, row, now)
 
@@ -152,17 +155,19 @@ def refresh(payload: Input, request: Request, response: Response, conn: Db) -> T
 
 
 @router.post("/logout", status_code=204)
-def logout(payload: Input, request: Request, conn: Db) -> Response:
-    encoded = request.cookies.get(COOKIE_NAME)
+def logout(payload: Input, request: Request, conn: Db, credentials: OptionalBearer) -> Response:
+    encoded = credentials.credentials if credentials else request.cookies.get(COOKIE_NAME)
     if encoded:
         try:
-            claims = token_claims(request, encoded, "refresh")
+            claims = token_claims(request, encoded, "access" if credentials else "refresh")
         except HTTPException as exc:
             if exc.status_code != 401:
                 raise
         else:
             revoke_auth_session(conn, claims["sid"], claims["sub"])
     response = Response(status_code=204)
+    if credentials:
+        return response
     response.delete_cookie(
         COOKIE_NAME, path=COOKIE_PATH, secure=request.app.state.settings.secure_cookies,
         httponly=True, samesite="strict",

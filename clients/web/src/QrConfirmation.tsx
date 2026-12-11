@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { statusLabel, timeLabel, type AuthorizedRequest, type Mark, type QrPreview, type User } from '@attendance/shared'
 import { ErrorNotice, messageOf } from './App'
 import { currentPosition } from './geolocation'
+import { usePreferences } from './Preferences'
 
 export function QrConfirmation({ user, token, request, locate = currentPosition, actionLabel, onAction, actionBusy = false }: {
   user: User
@@ -12,6 +13,7 @@ export function QrConfirmation({ user, token, request, locate = currentPosition,
   onAction: () => void
   actionBusy?: boolean
 }) {
+  const { t } = usePreferences()
   const [preview, setPreview] = useState<QrPreview | null>(null)
   const [mark, setMark] = useState<Mark | null>(null)
   const [busy, setBusy] = useState(false)
@@ -53,16 +55,18 @@ export function QrConfirmation({ user, token, request, locate = currentPosition,
     </div>
     {preview && <div className="check-in-lesson">
       <h2>{preview.subject}</h2>
-      <span>{timeLabel(preview.starts_at)} · {preview.building_name} · ауд. {preview.room}</span>
+      <span>{timeLabel(preview.starts_at)} · {t(preview.building_name)}{preview.room === '—' ? '' : ` · ${t('ауд.')} ${preview.room}`}</span>
     </div>}
-    {mark ? <div className="check-in-result" role="status">Отметка сохранена в {timeLabel(mark.created_at)} · {statusLabel(mark.status)}</div>
+    {mark ? <div className="check-in-result" role="status">
+      {t('Отметка сохранена в')} {timeLabel(mark.created_at)} · {t(statusLabel(mark.status))}
+    </div>
       : preview ? <>
-        <p className="muted">Для подтверждения разрешите геолокацию. Сервер проверит, что телефон находится в геозоне корпуса.</p>
+        <p className="muted">{t('Для подтверждения разрешите геолокацию. Сервер проверит, что телефон находится в геозоне корпуса.')}</p>
         <button className="button primary" disabled={busy || actionBusy} onClick={() => void confirm()}>
-          {busy ? 'Уточняем геопозицию…' : 'Подтвердить присутствие'}
+          {busy ? t('Уточняем геопозицию…') : t('Подтвердить присутствие')}
         </button>
-      </> : error ? <button className="button secondary" onClick={() => setRetry(value => value + 1)}>Повторить загрузку</button>
-        : <p role="status" className="muted">Проверяем занятие…</p>}
+      </> : error ? <button className="button secondary" onClick={() => setRetry(value => value + 1)}>{t('Повторить загрузку')}</button>
+        : <p role="status" className="muted">{t('Проверяем занятие…')}</p>}
     {error && <ErrorNotice message={error} />}
   </>
 }

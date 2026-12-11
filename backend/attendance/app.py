@@ -53,7 +53,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def request_metadata(request: Request, call_next):
         request.state.request_id = uuid4().hex
         path = request.url.path
-        if request.method == "POST" and path.rstrip("/") in ("/api/v1/auth/login", "/api/v1/auth/telegram/link"):
+        if request.method == "POST" and path.rstrip("/") == "/api/v1/auth/login":
             address = request.client.host if request.client else "unknown"
             now = monotonic()
             until, used = login_windows.get(address, (now + 60, 0))
@@ -114,10 +114,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             SELECT to_regclass('public.attendance') IS NOT NULL
                    AND to_regclass('public.attendance_geolocations') IS NOT NULL
                    AND to_regclass('public.unn_weeks') IS NOT NULL
-                   AND EXISTS (
-                       SELECT 1 FROM information_schema.columns
-                       WHERE table_schema = 'public' AND table_name = 'telegram_accounts' AND column_name = 'user_id'
-                   )
                    AND NOT EXISTS (
                        SELECT 1 FROM information_schema.columns
                        WHERE table_schema = 'public' AND table_name = 'auth_sessions' AND column_name = 'client'
