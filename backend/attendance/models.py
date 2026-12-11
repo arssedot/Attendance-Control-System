@@ -16,6 +16,7 @@ class Login(Input):
     login: str = Field(min_length=1, max_length=254)
     password: str = Field(min_length=1, max_length=256)
     client: Literal["web"] = "web"
+    remember: bool = True
 
 
 class User(BaseModel):

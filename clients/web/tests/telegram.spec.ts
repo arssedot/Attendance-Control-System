@@ -1,11 +1,17 @@
-import { createHmac } from 'node:crypto'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { type Lesson, type Session, type Tokens } from '@attendance/shared'
 
 const botToken = process.env.TELEGRAM_BOT_TOKEN
 const password = process.env.DEMO_PASSWORD
 
-test('студент привязывает Telegram, отмечается по QR и видит историю', async ({ page, request }) => {
+async function signIn(page: Page, login: string) {
+  await page.getByLabel('Логин', { exact: true }).fill(login)
+  await page.getByRole('button', { name: 'Продолжить', exact: true }).click()
+  await page.getByLabel('Пароль', { exact: true }).fill(password!)
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+}
+
+test('Mini App использует логин Attendance, настройки и оба кабинета', async ({ page, request }) => {
   test.skip(!botToken, 'Set a test Telegram token for the isolated QA server')
   const login = await request.post('/api/v1/auth/login', { data: { login: 'teacher', password } })
   expect(login.ok()).toBeTruthy()
@@ -31,16 +37,12 @@ test('студент привязывает Telegram, отмечается по 
   }
   const session = await openLesson('Проверка Telegram QR')
   const geoSession = await openLesson('Проверка Telegram GEO')
-  const fields = [['auth_date', String(Math.floor(Date.now() / 1000))], ['user', JSON.stringify({ id: 700001 })]]
-  const secret = createHmac('sha256', 'WebAppData').update(botToken!).digest()
-  const hash = createHmac('sha256', secret).update(fields.map(row => row.join('=')).join('\n')).digest('hex')
-  const initData = new URLSearchParams([...fields, ['hash', hash]]).toString()
   await page.setViewportSize({ width: 320, height: 760 })
   await page.route('https://telegram.org/js/telegram-web-app.js', route => route.fulfill({
     contentType: 'application/javascript',
     body: `
       window.Telegram = { WebApp: {
-        initData: ${JSON.stringify(initData)}, ready() {}, close() {}, isVersionAtLeast() { return true },
+        initData: 'launch-context', ready() {}, isVersionAtLeast() { return true },
         colorScheme: 'dark',
         onEvent(name, callback) { window.addEventListener(name, callback) },
         offEvent(name, callback) { window.removeEventListener(name, callback) },
@@ -59,27 +61,40 @@ test('студент привязывает Telegram, отмечается по 
     `,
   }))
   await page.goto('/telegram')
-  await expect(page.getByRole('heading', { name: 'Привязка учётной записи' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Вход в кабинет' })).toBeVisible()
+  await expect(page.getByText('Войти через Telegram', { exact: true })).toHaveCount(0)
   const root = page.locator('html')
-  const theme = page.getByLabel('Оформление')
-  await expect(theme).toHaveValue('telegram')
+  const settings = page.getByRole('dialog')
+  const theme = settings.getByRole('combobox', { name: 'Оформление' })
+  await expect(theme).not.toBeVisible()
   await expect(root).toHaveAttribute('data-theme', 'dark')
   await expect(root).toHaveCSS('background-color', 'rgb(40, 46, 51)')
-  await page.getByLabel('Логин', { exact: true }).fill('student')
-  await page.getByRole('button', { name: 'Продолжить', exact: true }).click()
-  await page.getByLabel('Пароль', { exact: true }).fill(password!)
-  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await signIn(page, 'student')
   await expect(page.getByRole('heading', { name: 'Расписание' })).toBeVisible()
   await expect(page.getByLabel('Период расписания')).toHaveValue('week')
   expect(await root.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(320)
+  expect((await page.context().cookies()).some(cookie => cookie.name === 'attendance_refresh')).toBe(false)
+  await page.getByRole('button', { name: 'Настройки' }).click()
+  await expect(theme).toHaveValue('system')
   await theme.selectOption('light')
   await expect(root).toHaveCSS('background-color', 'rgb(231, 229, 223)')
+  await settings.getByRole('combobox', { name: 'Язык' }).selectOption('en')
+  await settings.getByRole('button', { name: 'Done' }).click()
+  await expect(root).toHaveAttribute('lang', 'en')
+  await expect(page.getByRole('heading', { name: 'Schedule' })).toBeVisible()
   await page.reload()
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(settings.getByRole('combobox', { name: 'Theme' })).toHaveValue('light')
+  await expect(settings.getByRole('combobox', { name: 'Language' })).toHaveValue('en')
+  await settings.getByRole('combobox', { name: 'Language' }).selectOption('ru')
   await expect(theme).toHaveValue('light')
-  await theme.selectOption('telegram')
+  await theme.selectOption('system')
+  await settings.getByRole('button', { name: 'Готово' }).click()
   await page.evaluate(() => window.dispatchEvent(new Event('themeChanged')))
   await expect(root).toHaveAttribute('data-theme', 'light')
   await expect(root).toHaveCSS('background-color', 'rgb(231, 234, 237)')
+  await signIn(page, 'student')
   await page.getByRole('button', { name: 'Сканировать QR' }).click()
   await expect(page.getByRole('heading', { name: 'Проверка Telegram QR' })).toBeVisible()
   await expect(page.getByText('Илья Соколов')).toBeVisible()
@@ -96,19 +111,10 @@ test('студент привязывает Telegram, отмечается по 
   expect(await roster.json()).toMatchObject([{ student_name: 'Илья Соколов', method: 'GEO', has_location: true }])
 
   await page.getByRole('button', { name: 'Выйти', exact: true }).click()
-  const signIn = page.getByRole('button', { name: 'Войти через Telegram' })
-  await expect(signIn).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Вход в кабинет' })).toBeVisible()
   await page.reload()
-  await expect(signIn).toBeVisible()
-  await signIn.click()
-  await expect(page.getByRole('heading', { name: 'Расписание' })).toBeVisible()
-
-  await page.getByRole('button', { name: 'Выйти', exact: true }).click()
-  await page.getByRole('button', { name: 'Войти с логином и паролем' }).click()
-  await page.getByLabel('Логин', { exact: true }).fill('teacher')
-  await page.getByRole('button', { name: 'Продолжить', exact: true }).click()
-  await page.getByLabel('Пароль', { exact: true }).fill(password!)
-  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Вход в кабинет' })).toBeVisible()
+  await signIn(page, 'teacher')
   await expect(page.getByRole('navigation', { name: 'Кабинет преподавателя' })).toBeVisible()
   const parsedQr = page.locator('.teacher-lesson').filter({ hasText: 'Проверка Telegram QR' })
   await parsedQr.getByRole('button', { name: 'QR-код', exact: true }).click()

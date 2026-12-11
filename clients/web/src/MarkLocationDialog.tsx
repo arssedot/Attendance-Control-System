@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { AuthorizedRequest, MarkLocation, RosterMark } from '@attendance/shared'
 import { ErrorNotice, messageOf } from './App'
-
-const coordinate = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 6, useGrouping: false })
-const accuracy = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 })
+import { usePreferences } from './Preferences'
 
 export function MarkLocationDialog({ row, request, onClose }: { row: RosterMark; request: AuthorizedRequest; onClose: () => void }) {
+  const { t, locale } = usePreferences()
+  const coordinate = new Intl.NumberFormat(locale, { maximumFractionDigits: 6, useGrouping: false })
+  const accuracy = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const [point, setPoint] = useState<MarkLocation | null>(null)
@@ -25,15 +26,15 @@ export function MarkLocationDialog({ row, request, onClose }: { row: RosterMark;
 
   return <dialog className="point-dialog" ref={dialog} onClose={onClose} aria-labelledby={titleId}>
     <div className="panel-heading">
-      <div><h2 id={titleId}>Точка отметки</h2><p>{row.student_name}</p></div>
-      <button className="button secondary end" aria-label="Закрыть точку отметки"
-        onClick={() => dialog.current?.close()}>Закрыть</button>
+      <div><h2 id={titleId}>{t('Точка отметки')}</h2><p>{row.student_name}</p></div>
+      <button className="button secondary end" aria-label={t('Закрыть точку отметки')}
+        onClick={() => dialog.current?.close()}>{t('Закрыть')}</button>
     </div>
     {error ? <ErrorNotice message={error} /> : point ? <dl className="point-details">
-      <div><dt>Широта</dt><dd>{coordinate.format(point.latitude)}°</dd></div>
-      <div><dt>Долгота</dt><dd>{coordinate.format(point.longitude)}°</dd></div>
-      <div><dt>Погрешность</dt><dd>{accuracy.format(point.horizontal_accuracy)} м</dd></div>
-      <div><dt>Учебный корпус</dt><dd>{point.building_name}</dd></div>
-    </dl> : <p role="status" className="empty-inline">Загружаем координаты…</p>}
+      <div><dt>{t('Широта')}</dt><dd>{coordinate.format(point.latitude)}°</dd></div>
+      <div><dt>{t('Долгота')}</dt><dd>{coordinate.format(point.longitude)}°</dd></div>
+      <div><dt>{t('Погрешность')}</dt><dd>{accuracy.format(point.horizontal_accuracy)} {t('м')}</dd></div>
+      <div><dt>{t('Учебный корпус')}</dt><dd>{t(point.building_name)}</dd></div>
+    </dl> : <p role="status" className="empty-inline">{t('Загружаем координаты…')}</p>}
   </dialog>
 }

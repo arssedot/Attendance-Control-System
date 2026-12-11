@@ -111,6 +111,7 @@ interface ApiOptions {
   method?: 'GET' | 'POST' | 'PATCH'
   body?: object
   token?: string
+  credentials?: 'omit' | 'same-origin'
 }
 
 export async function apiRequest<T>(base: string, path: string, options: ApiOptions = {}): Promise<T> {
@@ -125,7 +126,7 @@ export async function apiRequest<T>(base: string, path: string, options: ApiOpti
         ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
       },
       body: options.body ? JSON.stringify(options.body) : undefined,
-      credentials: base ? 'omit' : 'same-origin',
+      credentials: options.credentials ?? (base ? 'omit' : 'same-origin'),
       signal: controller.signal,
     })
     if (!response.ok) {

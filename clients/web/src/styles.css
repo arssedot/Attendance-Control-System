@@ -87,8 +87,18 @@ h3 { font-size: 1rem; }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 1.2rem; font-weight: 750; letter-spacing: -.038em; }
 .panel { background: var(--surface); border: 1px solid var(--line); min-width: 0; }
 .error-notice { color: var(--danger); background: var(--danger-soft); padding: 12px 14px; line-height: 1.45; font-size: .875rem; }
-.theme-control { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
-.theme-control select { min-height: 38px; border: 1px solid var(--line); background: var(--surface); padding: 0 6px; font-size: .8rem; }
+.settings-trigger { min-height: 44px; border-color: var(--line); color: var(--ink); }
+.settings-dialog {
+  inline-size: min(390px, calc(100vw - 32px)); max-block-size: calc(100dvh - 32px);
+  padding: 0; border: 1px solid var(--line); color: var(--ink); background: var(--surface);
+}
+.settings-dialog::backdrop { background: #11182aab; }
+.settings-dialog h2 { font-size: 1.2rem; }
+.settings-fields { display: grid; gap: 16px; padding: 20px; }
+.settings-fields select { min-height: 44px; font-size: 1rem; }
+.settings-fields .select-control > select { padding-inline-end: 29px; }
+.settings-actions { display: flex; justify-content: end; padding: 12px 20px; border-block-start: 1px solid var(--line); }
+.settings-actions .button { min-height: 44px; }
 .field { display: grid; gap: 7px; font-weight: 650; font-size: .87rem; }
 .field input, .field select, .date-controls input, .date-controls select {
   min-height: 42px; min-width: 0; width: 100%; padding: 8px 12px;
@@ -104,15 +114,17 @@ h3 { font-size: 1rem; }
 .select-control > select { appearance: none; inline-size: 100%; padding-inline-end: 29px; }
 .select-control > select:focus-visible { outline-offset: -2px; }
 .boot { min-height: 100vh; display: grid; justify-items: center; align-content: center; gap: 14px; color: var(--muted); }
-.login-page { min-height: 100vh; display: grid; grid-template-rows: auto 1fr auto; }
-.login-header { display: flex; justify-content: space-between; align-items: center; padding: 25px clamp(18px, 5vw, 70px); }
-.login-main { display: grid; align-items: center; justify-items: center; padding: 25px 16px; }
+.login-page { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; }
+.login-header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 12px clamp(16px, 5vw, 70px); border-block-end: 1px solid var(--line); background: var(--surface);
+}
+.login-main { display: grid; align-items: start; justify-items: center; padding: clamp(24px, 11vh, 110px) 16px 24px; }
 .login-card { width: min(100%, 434px); display: grid; padding: clamp(24px, 5vw, 42px); }
 .login-card h1 { margin-bottom: 9px; }
 .login-card p { line-height: 1.55; margin-bottom: 24px; }
 .login-card .field { margin-bottom: 14px; }
 .login-card > .button { margin-top: 10px; min-height: 45px; }
-.login-footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 20px; }
 .check-in-card, .check-in-card form { display: grid; gap: 12px; }
 .check-in-card p, .check-in-card .field, .check-in-card > .button { margin: 0; }
 .check-in-card h1 { font-size: clamp(1.6rem, 4vw, 2.1rem); }
@@ -128,11 +140,11 @@ h3 { font-size: 1rem; }
 .nav-item.active { background: var(--accent-soft); color: var(--accent); }
 .sidebar-footer { margin-top: auto; border-top: 1px solid var(--line); padding-top: 12px; }
 .topbar { min-height: 70px; display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 11px clamp(20px, 3vw, 42px); border-bottom: 1px solid var(--line); background: var(--surface); }
-.topbar-label, .user-name { color: var(--muted); font-size: .88rem; font-weight: 650; }
-.topbar-actions { display: flex; align-items: center; gap: 13px; }
+.topbar-label { color: var(--muted); font-size: .88rem; font-weight: 650; }
+.topbar-actions { min-width: 0; display: flex; align-items: center; gap: 13px; }
+.cabinet-user { overflow-wrap: anywhere; font-size: .94rem; }
 .content { max-width: 1440px; margin: 0 auto; padding: 32px clamp(20px, 3vw, 42px); display: grid; gap: 20px; }
 .page-heading { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 14px; }
-.page-heading p { margin-top: 8px; color: var(--muted); font-size: .95rem; line-height: 1.5; }
 .date-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-inline-size: 100%; }
 .date-stepper { display: flex; align-items: center; gap: 6px; }
 .schedule-heading { flex-wrap: wrap; }
@@ -302,12 +314,13 @@ th { color: var(--muted); background: var(--surface-soft); font-size: .79rem; }
   .dashboard-grid > .panel, .dashboard-grid > .side-panel { grid-area: auto; }
   .sidebar { flex-wrap: wrap; }
   .sidebar nav { order: 1; width: 100%; }
-  .user-name, .topbar-label, .theme-control > svg { display: none; }
+  .topbar-label { display: none; }
   .topbar { min-height: 53px; justify-content: end; padding: 6px 14px; }
   .content { padding: 22px 14px; }
   .date-controls { display: grid; grid-template-columns: max-content max-content; }
   .date-stepper { grid-column: 1 / -1; }
   .student-lesson > .button, .student-lesson > .badge { grid-column: 2; justify-self: start; }
+  .student-lesson > .button { max-inline-size: 100%; white-space: normal; }
   .lesson-form .form-grid { grid-template-columns: minmax(0, 1fr); }
   .panel-heading { padding: 14px; }
   .schedule-tools { margin-inline-start: 0; }

@@ -30,7 +30,7 @@ flowchart LR
 
 Команды `/start` и `/help` в личном чате обрабатывает вебхук `telegram.webhook`. Он проверяет заголовок Telegram и возвращает кнопку запуска Mini App, размещённого по `/telegram`. Студенческий интерфейс переиспользует `StudentDashboard` и `QrConfirmation` из веб-клиента.
 
-`telegram.verified_telegram_id` проверяет HMAC-подпись и время `initData`. Для привязки или смены кабинета сервер проверяет логин и пароль Attendance и возвращает роль из базы. В `telegram_accounts` уникальны идентификаторы Telegram и пользователя Attendance. Последующий запуск получает access JWT на 15 минут. Подпись входа и QR используют разные ключи. Ключи и роли проверяются сервером при обращении к API. [Telegram Mini Apps](https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app)
+Mini App и браузер проверяют логин и пароль через общий маршрут `auth.login`. Сервер берёт роль из записи Attendance. В Mini App используется временная сессия на 15 минут, а SDK Telegram отвечает за сканер QR, геолокацию и тему. Вебхук бота имеет свой секрет проверки.
 
 ## Модель данных
 

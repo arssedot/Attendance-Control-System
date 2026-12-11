@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { usePreferences } from './Preferences'
 
 export function CredentialsForm({ initialMessage = '', onEnter }: {
   initialMessage?: string
   onEnter: (login: string, password: string) => Promise<void>
 }) {
+  const { t } = usePreferences()
   const [login, setLogin] = useState('')
   const [step, setStep] = useState<'login' | 'password'>('login')
   const [error, setError] = useState(initialMessage)
@@ -42,15 +44,15 @@ export function CredentialsForm({ initialMessage = '', onEnter }: {
     {step === 'password' && <input type="text" name="login" autoComplete="username" value={login} readOnly hidden />}
     <div className="credential-step" key={step}>
       {step === 'login' ? <div className="field">
-        <label htmlFor={fieldId}>Логин</label>
+        <label htmlFor={fieldId}>{t('Логин')}</label>
         <span className="prompt-line"><span aria-hidden="true">&gt;</span>
           <input ref={field} id={fieldId} name="login" autoComplete="username" autoCapitalize="none" spellCheck={false}
             value={login} onChange={event => setLogin(event.target.value)} required maxLength={254} />
         </span>
       </div> : <>
-        <p className="credential-account">Логин <strong>{login}</strong></p>
+        <p className="credential-account">{t('Логин')} <strong>{login}</strong></p>
         <div className="field">
-          <label htmlFor={fieldId}>Пароль</label>
+          <label htmlFor={fieldId}>{t('Пароль')}</label>
           <span className="prompt-line"><span aria-hidden="true">&gt;</span>
             <input ref={field} id={fieldId} name="password" type="password" autoComplete="current-password"
               required maxLength={256} readOnly={busy} />
@@ -58,15 +60,15 @@ export function CredentialsForm({ initialMessage = '', onEnter }: {
         </div>
       </>}
     </div>
-    {error && <div className="error-notice" role="alert">{error}</div>}
+    {error && <div className="error-notice" role="alert">{t(error)}</div>}
     <div className="credential-actions">
       <button className="button primary" disabled={busy}>
-        {step === 'login' ? 'Продолжить' : busy ? 'Входим…' : 'Войти'}
+        {step === 'login' ? t('Продолжить') : busy ? t('Входим…') : t('Войти')}
       </button>
       {step === 'password' && <button className="button secondary" type="button" disabled={busy} onClick={() => {
         setError('')
         setStep('login')
-      }}>Изменить логин</button>}
+      }}>{t('Изменить логин')}</button>}
     </div>
   </form>
 }

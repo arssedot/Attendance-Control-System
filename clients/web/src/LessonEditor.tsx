@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { moscowDate, timeLabel, type AuthorizedRequest, type Lesson } from '@attendance/shared'
 import { ErrorNotice, messageOf } from './App'
+import { usePreferences } from './Preferences'
 
 interface Option { id: string; name: string }
 type Options = { groups: Option[]; buildings: Option[] }
@@ -14,6 +15,7 @@ export function LessonEditor({ lesson, day, request, onClose, onSave }: {
   onClose: () => void
   onSave: (lesson: Lesson) => void
 }) {
+  const { t } = usePreferences()
   const dialog = useRef<HTMLDialogElement>(null)
   const [options, setOptions] = useState<Options>()
   const [error, setError] = useState('')
@@ -62,40 +64,40 @@ export function LessonEditor({ lesson, day, request, onClose, onSave }: {
     if (busy) event.preventDefault()
   }} aria-labelledby="editor-heading">
     <div className="panel-heading">
-      <h2 id="editor-heading">{lesson ? 'Изменить занятие' : 'Добавить занятие'}</h2>
-      <button className="button secondary end" type="button" disabled={busy} onClick={onClose}>Закрыть</button>
+      <h2 id="editor-heading">{lesson ? t('Изменить занятие') : t('Добавить занятие')}</h2>
+      <button className="button secondary end" type="button" disabled={busy} onClick={onClose}>{t('Закрыть')}</button>
     </div>
     {error && <ErrorNotice message={error} />}
     {!options ? error ? <button className="button secondary" onClick={() => { setError(''); setRetry(value => value + 1) }}>
-      Повторить загрузку
-    </button> : <p role="status">Загружаем группы и корпуса…</p> :
+      {t('Повторить загрузку')}
+    </button> : <p role="status">{t('Загружаем группы и корпуса…')}</p> :
       <form className="lesson-form" onSubmit={save}>
         <fieldset disabled={busy}>
-          <label className="field">Дисциплина<input name="subject" required maxLength={250} defaultValue={lesson?.subject} /></label>
+          <label className="field">{t('Дисциплина')}<input name="subject" required maxLength={250} defaultValue={lesson?.subject} /></label>
           <div className="form-grid">
-            <label className="field">Группа{imported
+            <label className="field">{t('Группа')}{imported
               ? <input value={lesson.group_name} readOnly />
               : <select name="group_id" required defaultValue={lesson?.group_id ?? ''}>
-                <option value="">Выберите группу</option>
+                <option value="">{t('Выберите группу')}</option>
                 {options.groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
               </select>}
             </label>
-            <label className="field">Аудитория<input name="room" required maxLength={250} defaultValue={lesson?.room} /></label>
+            <label className="field">{t('Аудитория')}<input name="room" required maxLength={250} defaultValue={lesson?.room} /></label>
           </div>
-          <label className="field">Корпус<select name="building_id" required={!imported || Boolean(lesson.building_id)}
+          <label className="field">{t('Корпус')}<select name="building_id" required={!imported || Boolean(lesson.building_id)}
             defaultValue={lesson?.building_id ?? ''}>
-            <option value="">{imported ? lesson.building_name : 'Выберите корпус'}</option>
+            <option value="">{imported ? lesson.building_name : t('Выберите корпус')}</option>
             {options.buildings.map(building => <option key={building.id} value={building.id}>{building.name}</option>)}
           </select></label>
           <div className="form-grid">
-            <label className="field">Начало<input type="datetime-local" name="starts_at" required
+            <label className="field">{t('Начало')}<input type="datetime-local" name="starts_at" required
               defaultValue={lesson ? localInput(lesson.starts_at) : `${day}T09:10`} /></label>
-            <label className="field">Окончание<input type="datetime-local" name="ends_at" required
+            <label className="field">{t('Окончание')}<input type="datetime-local" name="ends_at" required
               defaultValue={lesson ? localInput(lesson.ends_at) : `${day}T10:40`} /></label>
           </div>
         </fieldset>
-        {imported && <p className="muted">Attendance сохранит правку при следующей синхронизации с ННГУ.</p>}
-        <button className="button primary" disabled={busy}>{busy ? 'Сохраняем…' : 'Сохранить занятие'}</button>
+        {imported && <p className="muted">{t('Attendance сохранит правку при следующей синхронизации с ННГУ.')}</p>}
+        <button className="button primary" disabled={busy}>{busy ? t('Сохраняем…') : t('Сохранить занятие')}</button>
       </form>}
   </dialog>
 }

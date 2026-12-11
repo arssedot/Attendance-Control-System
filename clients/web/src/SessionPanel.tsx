@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { type AuthorizedRequest, type Lesson, type Session, timeLabel } from '@attendance/shared'
 import { ErrorNotice, messageOf } from './App'
+import { usePreferences } from './Preferences'
 
 function useRemaining(session: Session | null) {
   const [elapsed, setElapsed] = useState(0)
@@ -22,6 +23,7 @@ function countdown(seconds: number) {
 export function SessionPanel({ lesson, request, onUpdate, panelRef }: {
   lesson: Lesson; request: AuthorizedRequest; onUpdate: (session: Session) => void; panelRef: RefObject<HTMLElement | null>
 }) {
+  const { t } = usePreferences()
   const [session, setSession] = useState<Session | null>(null)
   const [ttl, setTtl] = useState(10)
   const [late, setLate] = useState(5)
@@ -85,28 +87,28 @@ export function SessionPanel({ lesson, request, onUpdate, panelRef }: {
   }
 
   const mayUpdate = (!sessionId && lesson.group_id && lesson.geozone_configured) || session !== null
-  return <section className="panel session-panel" aria-busy={busy} aria-label="QR-код и регистрация"
+  return <section className="panel session-panel" aria-busy={busy} aria-label={t('QR-код и регистрация')}
     tabIndex={-1} ref={panelRef}>
     <div className="panel-heading">
-      <div><h2>QR-код и регистрация</h2><p>{lesson.subject} · {lesson.group_name}</p></div>
-      {image && <span className="badge positive end">Открыта</span>}
+      <div><h2>{t('QR-код и регистрация')}</h2><p>{lesson.subject} · {lesson.group_name}</p></div>
+      {image && <span className="badge positive end">{t('Открыта')}</span>}
     </div>
     {error && <ErrorNotice message={error} />}
     {sessionId && !session && error && <button className="button secondary more" disabled={busy}
-      onClick={() => setRetry(value => value + 1)}>Повторить загрузку</button>}
+      onClick={() => setRetry(value => value + 1)}>{t('Повторить загрузку')}</button>}
     {image && <div className="qr-area">
-      <div className="qr-frame"><img alt="QR-код для отметки на занятии" src={image} width="212" height="212" /></div>
+      <div className="qr-frame"><img alt={t('QR-код для отметки на занятии')} src={image} width="212" height="212" /></div>
       <div className="qr-caption">
         <span className="timer">{countdown(remaining)}</span>
-        <button className="button secondary" onClick={() => projector.current?.showModal()}>На экран</button>
+        <button className="button secondary" onClick={() => projector.current?.showModal()}>{t('На экран')}</button>
       </div>
       {link && <details className="qr-test">
-        <summary>Как проверить QR-код</summary>
+        <summary>{t('Как проверить QR-код')}</summary>
         <p>{localLink
-          ? 'Этот QR ведёт на localhost. На компьютере откройте ссылку в приватном окне. Для телефона выпустите QR с доступным телефону HTTPS-адресом Attendance в той же сети.'
-          : 'Отсканируйте код камерой телефона или откройте ссылку в приватном окне браузера.'}</p>
-        <p>Войдите как студент этой группы и проверьте название пары. Для пробной отметки разрешите геолокацию в корпусе. Подтверждение появится в журнале занятия.</p>
-        <label className="field">Ссылка для студента<input value={link} readOnly onFocus={event => event.currentTarget.select()} /></label>
+          ? t('Этот QR ведёт на localhost. На компьютере откройте ссылку в приватном окне. Для телефона выпустите QR с доступным телефону HTTPS-адресом Attendance в той же сети.')
+          : t('Отсканируйте код камерой телефона или откройте ссылку в приватном окне браузера.')}</p>
+        <p>{t('Войдите как студент этой группы и проверьте название пары. Для пробной отметки разрешите геолокацию в корпусе. Подтверждение появится в журнале занятия.')}</p>
+        <label className="field">{t('Ссылка для студента')}<input value={link} readOnly onFocus={event => event.currentTarget.select()} /></label>
         <button className="button secondary" onClick={async () => {
           try {
             await navigator.clipboard.writeText(link)
@@ -114,43 +116,43 @@ export function SessionPanel({ lesson, request, onUpdate, panelRef }: {
           } catch {
             setCopyMessage('Выделите ссылку в поле и скопируйте вручную.')
           }
-        }}>Скопировать ссылку</button>
-        {copyMessage && <p role="status">{copyMessage}</p>}
+        }}>{t('Скопировать ссылку')}</button>
+      {copyMessage && <p role="status">{t(copyMessage)}</p>}
       </details>}
     </div>}
     {!sessionId && <div className="session-preview"><p>{!lesson.group_id
-      ? 'Подключите учебную группу, чтобы открыть регистрацию.'
+      ? t('Подключите учебную группу, чтобы открыть регистрацию.')
       : lesson.geozone_configured
-      ? 'Укажите, сколько минут действует QR, и нажмите «Открыть регистрацию».'
-      : 'Для корпуса занятия ещё не настроена геозона. Регистрация недоступна.'}</p></div>}
+      ? t('Укажите, сколько минут действует QR, и нажмите «Открыть регистрацию».')
+      : t('Для корпуса занятия ещё не настроена геозона. Регистрация недоступна.')}</p></div>}
     {session && !image && <div className="session-preview">
-      <p>{session.state === 'CLOSED' ? 'Регистрация завершена.' : 'Срок регистрации истёк.'}</p>
+      <p>{session.state === 'CLOSED' ? t('Регистрация завершена.') : t('Срок регистрации истёк.')}</p>
     </div>}
     {mayUpdate && <form className="session-form" onSubmit={submit}>
       <div className="form-grid">
-        <label className="field">Регистрация, мин.
+        <label className="field">{t('Регистрация, мин.')}
           <input type="number" value={ttl} min={1} max={120} required disabled={busy}
             onChange={event => setTtl(event.target.valueAsNumber)} />
         </label>
-        <label className="field">Опоздание после, мин.
+        <label className="field">{t('Опоздание после, мин.')}
           <input type="number" value={late} min={0} max={30} required disabled={busy}
             onChange={event => setLate(event.target.valueAsNumber)} />
         </label>
       </div>
-      <button className="button primary" disabled={busy}>{session ? 'Выпустить новый QR-код' : 'Открыть регистрацию'}</button>
+      <button className="button primary" disabled={busy}>{session ? t('Выпустить новый QR-код') : t('Открыть регистрацию')}</button>
       {image && !confirmClose && <button className="button danger" type="button" disabled={busy}
-        onClick={() => setConfirmClose(true)}>Завершить регистрацию</button>}
-      {session && confirmClose && <div className="confirm" role="group" aria-label="Подтверждение завершения">
-        <p>После завершения студенты больше не смогут отметиться.</p>
-        <button className="button danger" type="button" disabled={busy} onClick={() => void save(true)}>Подтвердить завершение</button>
-        <button className="button secondary" type="button" onClick={() => setConfirmClose(false)}>Отмена</button>
+        onClick={() => setConfirmClose(true)}>{t('Завершить регистрацию')}</button>}
+      {session && confirmClose && <div className="confirm" role="group" aria-label={t('Подтверждение завершения')}>
+        <p>{t('После завершения студенты больше не смогут отметиться.')}</p>
+        <button className="button danger" type="button" disabled={busy} onClick={() => void save(true)}>{t('Подтвердить завершение')}</button>
+        <button className="button secondary" type="button" onClick={() => setConfirmClose(false)}>{t('Отмена')}</button>
       </div>}
     </form>}
-    <dialog className="projector" ref={projector} aria-label="QR-код на проекторе">
-      <button className="button secondary projector-close" onClick={() => projector.current?.close()}>Закрыть показ</button>
+    <dialog className="projector" ref={projector} aria-label={t('QR-код на проекторе')}>
+      <button className="button secondary projector-close" onClick={() => projector.current?.close()}>{t('Закрыть показ')}</button>
       <h2>{lesson.subject}</h2>
-      <p>Группа {lesson.group_name} · до {session ? timeLabel(session.expires_at) : ''}</p>
-      {image && <img alt="QR-код занятия для проектора" src={image} />}
+      <p>{t('Группа')} {lesson.group_name} · {t('до')} {session ? timeLabel(session.expires_at) : ''}</p>
+      {image && <img alt={t('QR-код занятия для проектора')} src={image} />}
       <div className="timer">{countdown(remaining)}</div>
     </dialog>
   </section>
