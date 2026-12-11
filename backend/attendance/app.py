@@ -114,7 +114,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             SELECT to_regclass('public.attendance') IS NOT NULL
                    AND to_regclass('public.attendance_geolocations') IS NOT NULL
                    AND to_regclass('public.unn_weeks') IS NOT NULL
-                   AND to_regclass('public.telegram_accounts') IS NOT NULL
+                   AND EXISTS (
+                       SELECT 1 FROM information_schema.columns
+                       WHERE table_schema = 'public' AND table_name = 'telegram_accounts' AND column_name = 'user_id'
+                   )
                    AND NOT EXISTS (
                        SELECT 1 FROM information_schema.columns
                        WHERE table_schema = 'public' AND table_name = 'auth_sessions' AND column_name = 'client'

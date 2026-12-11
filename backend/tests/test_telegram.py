@@ -74,7 +74,6 @@ def test_telegram_account_binding_and_attendance(mini_client):
     payload = {"init_data": init_data, "login": "student", "password": PASSWORD}
     assert mini_client.post(url, json={"init_data": "auth_date=0"}).status_code == 401
     assert mini_client.post(url, json={"init_data": init_data}).json()["code"] == "TELEGRAM_NOT_LINKED"
-    assert mini_client.post(url + "/link", json={**payload, "login": "teacher"}).status_code == 403
     assert mini_client.post(url + "/link", json={**payload, "password": "other"}).status_code == 401
     linked = mini_client.post(url + "/link", json=payload)
     assert linked.status_code == 200
@@ -110,3 +109,18 @@ def test_telegram_account_binding_and_attendance(mini_client):
     assert mini_client.get(f"{PREFIX}/student/attendance", headers=student).status_code == 401
     assert mini_client.get(f"{PREFIX}/student/attendance", headers=headers(linked.json())).status_code == 200
     assert mini_client.post(f"{PREFIX}/auth/refresh", json={}).json()["user"]["login"] == "teacher"
+
+    teacher_payload = {**payload, "login": "teacher"}
+    assert mini_client.post(url + "/link", json=teacher_payload).status_code == 409
+    assert mini_client.post(url + "/link", json={**teacher_payload, "init_data": signed(102)}).status_code == 200
+    switch = {**teacher_payload, "replace_existing": True}
+    assert mini_client.post(url + "/link", json=switch).status_code == 409
+    assert mini_client.post(url, json={"init_data": init_data}).json()["user"]["login"] == "student"
+    assert mini_client.post(url + "/link", json={**switch, "login": "student2"}).status_code == 200
+    assert mini_client.post(url, json={"init_data": init_data}).json()["user"]["login"] == "student2"
+    teacher_session = mini_client.post(url, json={"init_data": signed(102)}).json()
+    assert teacher_session["user"]["role"] == "ROLE_TEACHER"
+    teacher_token = headers(teacher_session)
+    assert mini_client.get(f"{PREFIX}/schedule/options", headers=teacher_token).status_code == 200
+    assert mini_client.get(f"{PREFIX}/student/attendance", headers=teacher_token).status_code == 403
+    assert mini_client.post(url + "/logout", headers=teacher_token).status_code == 204

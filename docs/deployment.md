@@ -56,7 +56,7 @@ docker compose exec app python -m attendance.telegram_bot setup
 docker compose exec app python -m attendance.telegram_bot status
 ```
 
-`setup` регистрирует вебхук `/api/v1/telegram/webhook` и команды `/start` и `/help`. `status` сверяет адрес вебхука и показывает размер очереди. После настройки отправьте `/start` в личном чате с ботом и откройте Mini App. Для первой привязки нужна существующая учётная запись Attendance с ролью студента. При пустых переменных Telegram работает обычный веб-стенд.
+`setup` регистрирует вебхук `/api/v1/telegram/webhook` и команды `/start` и `/help`. `status` сверяет адрес вебхука и показывает размер очереди. После настройки отправьте `/start` боту и откройте Mini App. Студент и преподаватель входят с теми же данными, что и в веб-кабинет. При пустых переменных Telegram работает обычный веб-стенд.
 
 ## Резервная копия и восстановление
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  type Lesson, type RosterMark, type Session, type User, methodLabel, moscowDate, readPage, readSchedule, statusLabel, timeLabel,
+  type AuthorizedRequest, type Lesson, type RosterMark, type Session, type User,
+  methodLabel, moscowDate, readPage, readSchedule, statusLabel, timeLabel,
 } from '@attendance/shared'
 import { Brand, ErrorNotice, messageOf } from './App'
 import { authorized } from './auth'
@@ -51,10 +52,12 @@ function LessonList({ lessons, selected, onSelect, onEdit, onQr, weekly }: {
     </li>} />
 }
 
-export function Dashboard({ user, themeControl, onLogout }: {
+export function Dashboard({ user, themeControl, onLogout, request = authorized, telegram = false }: {
   user: User
   themeControl: ReactNode
   onLogout: () => Promise<void>
+  request?: AuthorizedRequest
+  telegram?: boolean
 }) {
   const [tab, setTab] = useState<'schedule' | 'attendance'>('schedule')
   const [day, setDay] = useState(moscowDate)
@@ -78,7 +81,7 @@ export function Dashboard({ user, themeControl, onLogout }: {
     setLoaded(false)
     setError('')
     setSourceMessage('')
-    void readSchedule(authorized, path, () => !ignore, setSourceMessage).then(data => {
+    void readSchedule(request, path, () => !ignore, setSourceMessage).then(data => {
       if (ignore) return
       setLessons(data)
       setHasMore(data.length === 50)
@@ -91,7 +94,7 @@ export function Dashboard({ user, themeControl, onLogout }: {
       }
     }).finally(() => { if (!ignore) setLoaded(true) })
     return () => { ignore = true }
-  }, [day, path, reload])
+  }, [day, path, reload, request])
 
   const visible = tab === 'schedule' ? lessons : lessons.filter(lesson => lesson.session_id)
   const lesson = visible.find(item => item.id === selection) ?? visible[0]
@@ -109,7 +112,7 @@ export function Dashboard({ user, themeControl, onLogout }: {
     setBusy(true)
     setError('')
     try {
-      const next = await readPage<Lesson>(authorized, path, lessons.length)
+      const next = await readPage<Lesson>(request, path, lessons.length)
       setLessons(data => [...data, ...next])
       setHasMore(next.length === 50)
     } catch (cause) {
@@ -130,34 +133,42 @@ export function Dashboard({ user, themeControl, onLogout }: {
     }
   }
 
-  return <div className="app-shell">
-    <aside className="sidebar">
+  const navigation = <nav aria-label="Кабинет преподавателя">
+    <button className={tab === 'schedule' ? 'nav-item active' : 'nav-item'} aria-current={tab === 'schedule' ? 'page' : undefined}
+      onClick={() => setTab('schedule')}>Расписание</button>
+    <button className={tab === 'attendance' ? 'nav-item active' : 'nav-item'} aria-current={tab === 'attendance' ? 'page' : undefined}
+      onClick={() => setTab('attendance')}>{telegram ? 'Журнал' : 'Посещаемость'}</button>
+  </nav>
+  const exit = <button className="nav-item" onClick={() => void signOut()} disabled={logoutBusy}>Выйти</button>
+  const dates = <ScheduleDates day={day} weekly={weekly} disabled={busy} onDay={setDay} onWeekly={setWeekly} />
+
+  return <div className={telegram ? 'telegram-dashboard' : 'app-shell'}>
+    {telegram ? <header className="telegram-dashboard-header">
+      <strong className="telegram-account">{user.display_name}</strong>
+      {exit}
+      {navigation}
+      {themeControl}
+    </header> : <aside className="sidebar">
       <Brand />
-      <nav aria-label="Кабинет преподавателя">
-        <button className={tab === 'schedule' ? 'nav-item active' : 'nav-item'} aria-current={tab === 'schedule' ? 'page' : undefined}
-          onClick={() => setTab('schedule')}>Расписание</button>
-        <button className={tab === 'attendance' ? 'nav-item active' : 'nav-item'} aria-current={tab === 'attendance' ? 'page' : undefined}
-          onClick={() => setTab('attendance')}>Посещаемость</button>
-      </nav>
-      <div className="sidebar-footer">
-        <button className="nav-item" onClick={() => void signOut()} disabled={logoutBusy}>Выйти</button>
-      </div>
-    </aside>
+      {navigation}
+      <div className="sidebar-footer">{exit}</div>
+    </aside>}
     <div className="workspace">
-      <header className="topbar">
+      {!telegram && <header className="topbar">
         <span className="topbar-label">Кабинет преподавателя</span>
         <div className="topbar-actions">{themeControl}
           <span className="user-name">{user.display_name}</span>
         </div>
-      </header>
+      </header>}
       <main className="content">
         <div className="page-heading">
           <div>
             <h1>{tab === 'schedule' ? 'Расписание' : 'Посещаемость'}</h1>
-            <p>{tab === 'schedule' ? 'Открывайте регистрацию на занятия и показывайте QR-код группе.' : 'Выберите занятие, чтобы посмотреть сохранённые отметки.'}</p>
+            {!telegram && <p>{tab === 'schedule' ? 'Открывайте регистрацию на занятия и показывайте QR-код группе.' : 'Выберите занятие, чтобы посмотреть сохранённые отметки.'}</p>}
           </div>
-          <ScheduleDates day={day} weekly={weekly} disabled={busy} onDay={setDay} onWeekly={setWeekly} />
+          {!telegram && dates}
         </div>
+        {telegram && dates}
         {error && <ErrorNotice message={error} />}
         <div className="dashboard-grid">
           <section className="panel schedule-panel" aria-label="Занятия за выбранный период" aria-busy={!loaded}>
@@ -183,16 +194,16 @@ export function Dashboard({ user, themeControl, onLogout }: {
             {loaded && hasMore && <button className="button secondary more" disabled={busy} onClick={() => void loadMore()}>Ещё занятия</button>}
           </section>
           {loaded && lesson && tab === 'schedule'
-            ? <SessionPanel key={lesson.id} panelRef={sessionPanel} lesson={lesson} onUpdate={updateSession} />
+            ? <SessionPanel key={lesson.id} panelRef={sessionPanel} lesson={lesson} request={request} onUpdate={updateSession} />
             : loaded && lesson?.session_id
-              ? <div className="side-panel"><Roster key={lesson.session_id} sessionId={lesson.session_id} /></div>
+              ? <div className="side-panel"><Roster key={lesson.session_id} sessionId={lesson.session_id} request={request} /></div>
               : <section className="panel empty-state side-panel"><h2>Сессия занятия</h2><p>Выберите занятие в расписании.</p></section>}
-          {loaded && lesson?.session_id && tab === 'schedule' && <Roster key={lesson.session_id} sessionId={lesson.session_id} />}
+          {loaded && lesson?.session_id && tab === 'schedule' && <Roster key={lesson.session_id} sessionId={lesson.session_id} request={request} />}
         </div>
         <footer className="dashboard-footer">Московское время</footer>
       </main>
     </div>
-    {editor && <LessonEditor lesson={editor.lesson} day={day} onClose={() => setEditor(null)} onSave={saved => {
+    {editor && <LessonEditor lesson={editor.lesson} day={day} request={request} onClose={() => setEditor(null)} onSave={saved => {
       setEditor(null)
       setDay(moscowDate(new Date(saved.starts_at)))
       setSelection(saved.id)
@@ -201,7 +212,7 @@ export function Dashboard({ user, themeControl, onLogout }: {
   </div>
 }
 
-function Roster({ sessionId }: { sessionId: string }) {
+function Roster({ sessionId, request }: { sessionId: string; request: AuthorizedRequest }) {
   const [rows, setRows] = useState<RosterMark[]>([])
   const [selectedPoint, setSelectedPoint] = useState<RosterMark | null>(null)
   const [error, setError] = useState('')
@@ -214,20 +225,20 @@ function Roster({ sessionId }: { sessionId: string }) {
     let ignore = false
     setBusy(true)
     setError('')
-    void readPage<RosterMark>(authorized, path).then(data => {
+    void readPage<RosterMark>(request, path).then(data => {
       if (ignore) return
       setRows(data)
       setHasMore(data.length === 50)
     }).catch(cause => { if (!ignore) setError(messageOf(cause)) })
       .finally(() => { if (!ignore) setBusy(false) })
     return () => { ignore = true }
-  }, [path, revision])
+  }, [path, revision, request])
 
   async function loadMore() {
     setBusy(true)
     setError('')
     try {
-      const next = await readPage<RosterMark>(authorized, path, rows.length)
+      const next = await readPage<RosterMark>(request, path, rows.length)
       setRows(data => [...data, ...next])
       setHasMore(next.length === 50)
     } catch (cause) {
@@ -255,6 +266,6 @@ function Roster({ sessionId }: { sessionId: string }) {
       </tr>)}</tbody>
     </table></div> : !busy && !error && <p className="empty-inline">Студенты ещё не отметились.</p>}
     {hasMore && <button className="button secondary more" onClick={() => void loadMore()} disabled={busy}>Ещё отметки</button>}
-    {selectedPoint && <MarkLocationDialog row={selectedPoint} onClose={() => setSelectedPoint(null)} />}
+    {selectedPoint && <MarkLocationDialog row={selectedPoint} request={request} onClose={() => setSelectedPoint(null)} />}
   </section>
 }

@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import psycopg
+from argon2.exceptions import VerifyMismatchError
 
 from .auth import hasher
 
@@ -74,15 +75,39 @@ def seed_demo(conn: psycopg.Connection, password: str):
 
 
 def seed_unn_demo(conn: psycopg.Connection, password: str, args):
-    if not 12 <= len(password) <= 256:
-        raise ValueError("DEMO_PASSWORD must be between 12 and 256 characters")
+    conn.execute("SELECT pg_advisory_xact_lock(%s)", (SCHEMA_LOCK,))
     group = conn.execute("SELECT id FROM groups WHERE unn_code = %s", (args.group,)).fetchone()
     if group is None:
-        raise SystemExit("Bind the official group before creating the demo student.")
-    for login, name, role, group_id in (
-        ("teacher-unn", args.teacher_name, "ROLE_TEACHER", None),
-        ("student-unn", args.student_name, "ROLE_STUDENT", group[0]),
+        raise SystemExit("Bind the official group before creating the demo accounts.")
+    for kind, name, group_id in (
+        ("teacher", args.teacher_name.strip(), None),
+        ("student", args.student_name.strip(), group[0]),
     ):
+        prefix = f"UNN_DEMO_{kind.upper()}"
+        legacy_login = f"{kind}-unn"
+        login = (os.environ.get(f"{prefix}_LOGIN") or legacy_login).strip().lower()
+        account_password = os.environ.get(f"{prefix}_PASSWORD") or password
+        role = f"ROLE_{kind.upper()}"
+        if not login or len(login) > 254:
+            raise ValueError(f"{prefix}_LOGIN must be between 1 and 254 characters")
+        if not 12 <= len(account_password) <= 256:
+            raise ValueError(f"{prefix}_PASSWORD or DEMO_PASSWORD must be between 12 and 256 characters")
+        if login != legacy_login:
+            conn.execute(
+                """
+                UPDATE users SET login = %s
+                WHERE login = %s AND display_name = %s AND role = %s
+                  AND group_id IS NOT DISTINCT FROM %s
+                  AND NOT EXISTS (SELECT 1 FROM users WHERE login = %s)
+                """,
+                (login, legacy_login, name, role, group_id, login),
+            )
+        current = conn.execute("SELECT password_hash FROM users WHERE login = %s FOR UPDATE", (login,)).fetchone()
+        try:
+            same_password = current is not None and hasher.verify(current[0], account_password)
+        except VerifyMismatchError:
+            same_password = False
+        password_hash = current[0] if same_password else hasher.hash(account_password)
         updated = conn.execute(
             """
             INSERT INTO users (id, login, display_name, role, group_id, password_hash)
@@ -95,11 +120,12 @@ def seed_unn_demo(conn: psycopg.Connection, password: str, args):
               ))
             RETURNING id
             """,
-            (uuid4(), login, name.strip(), role, group_id, hasher.hash(password)),
+            (uuid4(), login, name, role, group_id, password_hash),
         ).fetchone()
         if not updated:
             raise SystemExit(f"Cannot repurpose demo login {login} because it has conflicting data.")
-        conn.execute("DELETE FROM auth_sessions WHERE user_id = %s", (updated[0],))
+        if not same_password:
+            conn.execute("DELETE FROM auth_sessions WHERE user_id = %s", (updated[0],))
 
 
 def main():
@@ -116,7 +142,7 @@ def main():
         if args.command == "seed-demo":
             seed_demo(conn, os.environ["DEMO_PASSWORD"])
         elif args.command == "seed-unn-demo":
-            seed_unn_demo(conn, os.environ["DEMO_PASSWORD"], args)
+            seed_unn_demo(conn, os.getenv("DEMO_PASSWORD", ""), args)
         else:
             migrate(conn, down=args.command == "downgrade")
 

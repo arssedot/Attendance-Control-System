@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { moscowDate, timeLabel, type Lesson } from '@attendance/shared'
+import { moscowDate, timeLabel, type AuthorizedRequest, type Lesson } from '@attendance/shared'
 import { ErrorNotice, messageOf } from './App'
-import { authorized } from './auth'
 
 interface Option { id: string; name: string }
 type Options = { groups: Option[]; buildings: Option[] }
 
 const localInput = (iso: string) => `${moscowDate(new Date(iso))}T${timeLabel(iso)}`
 
-export function LessonEditor({ lesson, day, onClose, onSave }: {
+export function LessonEditor({ lesson, day, request, onClose, onSave }: {
   lesson: Lesson | null
   day: string
+  request: AuthorizedRequest
   onClose: () => void
   onSave: (lesson: Lesson) => void
 }) {
@@ -24,10 +24,10 @@ export function LessonEditor({ lesson, day, onClose, onSave }: {
   useEffect(() => { dialog.current?.showModal() }, [])
   useEffect(() => {
     let active = true
-    void authorized<Options>('/schedule/options').then(result => { if (active) setOptions(result) })
+    void request<Options>('/schedule/options').then(result => { if (active) setOptions(result) })
       .catch(cause => { if (active) setError(messageOf(cause)) })
     return () => { active = false }
-  }, [retry])
+  }, [retry, request])
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -41,7 +41,7 @@ export function LessonEditor({ lesson, day, onClose, onSave }: {
     setBusy(true)
     setError('')
     try {
-      const saved = await authorized<Lesson>(lesson ? `/schedule/${lesson.id}` : '/schedule', {
+      const saved = await request<Lesson>(lesson ? `/schedule/${lesson.id}` : '/schedule', {
         method: lesson ? 'PATCH' : 'POST',
         body: {
           subject: form.get('subject'), room: form.get('room'),

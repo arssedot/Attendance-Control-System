@@ -1,4 +1,5 @@
 import json
+from argparse import Namespace
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from urllib.error import URLError
@@ -9,7 +10,7 @@ from psycopg.rows import dict_row
 from test_api import GEO, PREFIX, headers, login
 
 from attendance.config import MOSCOW
-from attendance.manage import DEMO_GROUP
+from attendance.manage import DEMO_GROUP, seed_unn_demo
 from attendance.unn_source import Lesson, SourceError, UnnSchedule, monday, parse_week
 from attendance.unn_sync import bind_group, bound_groups, building_key, import_requested_week, reconcile, sync
 from attendance.unn_weeks import claim_week
@@ -17,6 +18,35 @@ from attendance.unn_weeks import claim_week
 OFFICIAL_ID = 281474976700010
 CODE = "ТЕСТ-01"
 PROVIDER_WEEK = date(2026, 11, 16)
+
+
+def test_named_unn_demo_credentials_and_repeat_seed(client, seeded_database, monkeypatch):
+    teacher_password = "fixture-teacher-password"
+    student_password = "fixture-student-password"
+    args = Namespace(group=CODE, teacher_name="Преподаватель ННГУ", student_name="Студент ННГУ")
+    with psycopg.connect(seeded_database) as conn:
+        bind_group(conn, OFFICIAL_ID, CODE, None)
+        seed_unn_demo(conn, "legacy-test-password", args)
+        original_ids = dict(conn.execute("SELECT login, id FROM users WHERE login LIKE '%-unn'").fetchall())
+
+    for role, password in (("TEACHER", teacher_password), ("STUDENT", student_password)):
+        monkeypatch.setenv(f"UNN_DEMO_{role}_LOGIN", f"named-{role.lower()}")
+        monkeypatch.setenv(f"UNN_DEMO_{role}_PASSWORD", password)
+
+    with psycopg.connect(seeded_database) as conn:
+        seed_unn_demo(conn, "", args)
+        named_ids = dict(conn.execute("SELECT login, id FROM users WHERE login LIKE 'named-%'").fetchall())
+        assert named_ids == {f"named-{login_name.removesuffix('-unn')}": identifier for login_name, identifier in original_ids.items()}
+        assert not conn.execute("SELECT 1 FROM users WHERE login LIKE '%-unn'").fetchone()
+
+    teacher = client.post(f"{PREFIX}/auth/login", json={"login": "named-teacher", "password": teacher_password})
+    assert teacher.status_code == 200
+    student = client.post(f"{PREFIX}/auth/login", json={"login": "named-student", "password": student_password})
+    assert student.status_code == 200
+    with psycopg.connect(seeded_database) as conn:
+        seed_unn_demo(conn, "", args)
+    assert client.get(f"{PREFIX}/schedule", headers=headers(teacher.json())).status_code == 200
+    assert client.get(f"{PREFIX}/schedule", headers=headers(student.json())).status_code == 200
 
 
 def test_university_teacher_catalog_excludes_vacancy(monkeypatch):
@@ -81,13 +111,13 @@ def test_unn_sync_maps_verified_owners_and_preserves_sessions(client, seeded_dat
         conn.execute("UPDATE users SET unn_id = 601 WHERE login = 'teacher'")
         owners = {601: {901, 902}}
         assert reconcile(conn, group, week, [lesson, removed], owners) == (2, 0)
-        result = client.post(f"{PREFIX}/sessions", json={"schedule_id": first["id"]}, headers=teacher)
+        result = client.post(f"{PREFIX}/sessions", json={"schedule_id": first["id"], "open_now": True}, headers=teacher)
         assert result.status_code == 409
         assert result.json()["code"] == "GEOZONE_UNCONFIGURED"
 
         conn.execute("UPDATE buildings SET unn_name = %s", (building_key(lesson.building),))
         assert reconcile(conn, group, week, [lesson, removed], owners) == (2, 0)
-        result = client.post(f"{PREFIX}/sessions", json={"schedule_id": first["id"]}, headers=teacher)
+        result = client.post(f"{PREFIX}/sessions", json={"schedule_id": first["id"], "open_now": True}, headers=teacher)
         assert result.status_code == 201, result.text
         marked = client.post(
             f"{PREFIX}/attendance/geo", json={"schedule_id": first["id"], **GEO}, headers=student

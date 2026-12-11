@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
-import { type Lesson, type Session, timeLabel } from '@attendance/shared'
+import { type AuthorizedRequest, type Lesson, type Session, timeLabel } from '@attendance/shared'
 import { ErrorNotice, messageOf } from './App'
-import { authorized } from './auth'
 
 function useRemaining(session: Session | null) {
   const [elapsed, setElapsed] = useState(0)
@@ -20,8 +19,8 @@ function countdown(seconds: number) {
   return `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`
 }
 
-export function SessionPanel({ lesson, onUpdate, panelRef }: {
-  lesson: Lesson; onUpdate: (session: Session) => void; panelRef: RefObject<HTMLElement | null>
+export function SessionPanel({ lesson, request, onUpdate, panelRef }: {
+  lesson: Lesson; request: AuthorizedRequest; onUpdate: (session: Session) => void; panelRef: RefObject<HTMLElement | null>
 }) {
   const [session, setSession] = useState<Session | null>(null)
   const [ttl, setTtl] = useState(10)
@@ -44,14 +43,14 @@ export function SessionPanel({ lesson, onUpdate, panelRef }: {
     let ignore = false
     setBusy(true)
     setError('')
-    void authorized<Session>(`/sessions/${sessionId}`).then(data => {
+    void request<Session>(`/sessions/${sessionId}`).then(data => {
       if (ignore) return
       setSession(data)
       setLate(Math.round((Date.parse(data.late_at) - Date.parse(start)) / 60_000))
     }).catch(cause => { if (!ignore) setError(messageOf(cause)) })
       .finally(() => { if (!ignore) setBusy(false) })
     return () => { ignore = true }
-  }, [sessionId, start, retry])
+  }, [sessionId, start, retry, request])
 
   useEffect(() => {
     if (!image && projector.current?.open) projector.current.close()
@@ -64,10 +63,10 @@ export function SessionPanel({ lesson, onUpdate, panelRef }: {
     const payload = { ttl_minutes: ttl, late_after_minutes: late }
     try {
       const data = session
-        ? await authorized<Session>(`/sessions/${session.id}`, {
+        ? await request<Session>(`/sessions/${session.id}`, {
           method: 'PATCH', body: close ? { close: true } : { ...payload, renew: true },
         })
-        : await authorized<Session>('/sessions', {
+        : await request<Session>('/sessions', {
           method: 'POST', body: { ...payload, schedule_id: lesson.id, open_now: true },
         })
       setSession(data)

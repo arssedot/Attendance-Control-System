@@ -1,12 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { MarkLocation, RosterMark } from '@attendance/shared'
+import type { AuthorizedRequest, MarkLocation, RosterMark } from '@attendance/shared'
 import { ErrorNotice, messageOf } from './App'
-import { authorized } from './auth'
 
 const coordinate = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 6, useGrouping: false })
 const accuracy = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 })
 
-export function MarkLocationDialog({ row, onClose }: { row: RosterMark; onClose: () => void }) {
+export function MarkLocationDialog({ row, request, onClose }: { row: RosterMark; request: AuthorizedRequest; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const [point, setPoint] = useState<MarkLocation | null>(null)
@@ -16,13 +15,13 @@ export function MarkLocationDialog({ row, onClose }: { row: RosterMark; onClose:
   useEffect(() => {
     let mounted = true
     dialog.current?.showModal()
-    void authorized<MarkLocation>(path).then(value => {
+    void request<MarkLocation>(path).then(value => {
       if (mounted) setPoint(value)
     }).catch(cause => {
       if (mounted) setError(messageOf(cause))
     })
     return () => { mounted = false }
-  }, [path])
+  }, [path, request])
 
   return <dialog className="point-dialog" ref={dialog} onClose={onClose} aria-labelledby={titleId}>
     <div className="panel-heading">
