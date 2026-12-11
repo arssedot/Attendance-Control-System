@@ -3,11 +3,12 @@ skinparam componentStyle uml2
 actor "Преподаватель" as Teacher
 actor "Студент" as Student
 component "React · Веб-кабинеты" as Web
-component "Бот Telegram" as Bot <<планируется>>
-component "Telegram Mini App" as MiniApp <<планируется>>
+component "Telegram Bot API" as Bot
+component "Telegram Mini App" as MiniApp
 component "Caddy · HTTPS" as Proxy
 package "FastAPI" {
   component "Аутентификация и роли" as Auth
+  component "Вебхук и привязка Telegram" as Tg
   component "Расписание и сессии" as Sessions
   component "QR и геопроверка" as Marks
   component "Psycopg pool" as Db
@@ -17,10 +18,14 @@ component "unn-sync" as Sync
 cloud "rasp.unn.ru" as Unn
 Teacher --> Web
 Student --> Web
-Student ..> Bot
-Bot ..> MiniApp : открывает
+Student --> Bot
+Bot --> MiniApp : открывает
 Web --> Proxy
-MiniApp ..> Proxy : HTTPS
+MiniApp --> Proxy : HTTPS
+Bot --> Proxy : вебхук
+Proxy --> Tg
+Tg ..> Auth : учётная запись и JWT
+Tg --> Db
 Proxy --> Auth
 Proxy --> Sessions
 Proxy --> Marks
@@ -49,6 +54,7 @@ rectangle "Attendance" {
   usecase "Отметиться по QR" as Qr
   usecase "Отметиться по геолокации" as Geo
   usecase "Посмотреть личную историю" as History
+  usecase "Открыть Mini App и привязать аккаунт" as Telegram
   usecase "Проверить расписание, группу и время сервера" as Verify
 }
 Teacher --> Login
@@ -63,6 +69,7 @@ Student --> Schedule
 Student --> Qr
 Student --> Geo
 Student --> History
+Student --> Telegram
 Qr ..> Verify : <<include>>
 Geo ..> Verify : <<include>>
 @enduml
@@ -127,8 +134,13 @@ class AttendanceRecord <<entity>> {
   status: PRESENT | LATE
 }
 class AttendanceGeolocation <<entity>>
+class TelegramAccount <<entity>> {
+  telegramId: Integer {key}
+  studentId: UUID {unique}
+}
 
 User --> UserRole
+User "1" -- "0..1" TelegramAccount : студент
 AcademicGroup "0..1" -- "0..*" User : группа студента
 AcademicGroup "0..1" -- "0..*" ScheduleEntry
 User "0..1" -- "0..*" ScheduleEntry : преподаватель

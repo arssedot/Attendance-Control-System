@@ -4,8 +4,9 @@
 flowchart LR
   T[Браузер преподавателя] -->|HTTPS| P[Caddy]
   S[Браузер студента] -->|HTTPS| P
-  B[Telegram-бот] -. открывает .-> M[Telegram Mini App]
-  M -. интеграция .-> P
+  B[Telegram Bot API] -->|Вебхук| P
+  B -->|Кнопка запуска| M[Telegram Mini App]
+  M -->|HTTPS| P
   P --> A[FastAPI и статика React]
   A -->|Psycopg pool| D[(PostgreSQL)]
   U[unn-sync] --> D
@@ -27,7 +28,9 @@ flowchart LR
 
 ## Telegram Mini App
 
-Пунктир показывает целевую интеграцию. Студент открывает Mini App из Telegram-бота. Для привязки Telegram к учётной записи Attendance сервер интеграции должен проверять данные запуска `initData`. Правила доступа к занятиям и записи отметок применяет сервер Attendance. Код бота и Mini App ожидает добавления в репозиторий. [Telegram Mini Apps](https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app)
+Команды `/start` и `/help` в личном чате обрабатывает вебхук `telegram.webhook`. Он проверяет заголовок Telegram и возвращает кнопку запуска Mini App, размещённого по `/telegram`. Студенческий интерфейс переиспользует `StudentDashboard` и `QrConfirmation` из веб-клиента.
+
+`telegram.verified_telegram_id` проверяет HMAC-подпись и время `initData`. Для первой привязки сервер проверяет пароль существующей студенческой записи. В `telegram_accounts` оба идентификатора уникальны, поэтому профиль Telegram связан с одним студентом. Последующие запуски получают access JWT на 15 минут. Подпись входа и QR имеют разные ключи и назначение. Запись отметок проходит через прежние маршруты FastAPI. [Telegram Mini Apps](https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app)
 
 ## Модель данных
 
@@ -42,6 +45,7 @@ erDiagram
   ATTENDANCE ||--o| ATTENDANCE_GEOLOCATIONS : содержит
   USERS ||--o{ ATTENDANCE : подтверждает
   USERS ||--o{ AUTH_SESSIONS : входит
+  USERS ||--o| TELEGRAM_ACCOUNTS : привязывает
 ```
 
 Фоновый импорт использует таблицу `unn_weeks` с ключом `(kind, unn_id, week)`. Диаграмма логических классов приведена в [функциональной спецификации](3_Функциональная%20спецификация.docx), её исходник находится в [attendance.puml](attendance.puml).

@@ -7,6 +7,8 @@
 | POST /auth/login | Все | `login`, `password` | `user`, `access_token`, `expires_in` и refresh JWT в HttpOnly cookie |
 | POST /auth/refresh | Refresh JWT в cookie | Пустой объект | Новый access JWT в ответе и обновлённый refresh JWT в cookie |
 | POST /auth/logout | Refresh JWT в cookie | Пустой объект | 204, отзыв сессии входа и очистка cookie |
+| POST /auth/telegram | Данные запуска Telegram | `init_data` | `user`, `access_token`, `expires_in` для привязанного студента. 404 с `TELEGRAM_NOT_LINKED`, если требуется привязка |
+| POST /auth/telegram/link | Данные запуска Telegram | `init_data`, `login`, `password` | Привязка 1:1 и access JWT. 409 при конфликте привязки |
 | GET /schedule | Обе роли | `date` (день по Москве, по умолчанию сегодня), `days` (1–7), пагинация | Занятия роли с источником, признаком ручной правки, геозоной и состоянием сессии |
 | POST /schedule/import | Обе роли | `week` (дата в выбранной неделе) | Состояние импорта расписания учётной записи в ННГУ: `LOCAL`, `LOADING`, `READY`, `STALE` или `UNAVAILABLE` |
 | GET /schedule/options | Преподаватель | — | Списки групп и корпусов для формы занятия |
@@ -23,3 +25,5 @@
 | GET /student/attendance | Студент | Пагинация | Личная история с названиями занятий |
 
 401 означает, что нужна действующая авторизация, 403 означает запрет для роли, 404 для отсутствующего или недоступного ресурса, 409 для неподходящего состояния, 422 для недопустимых данных, QR или геопозиции. 429 возвращает `Retry-After` для ограниченных запросов. Swagger UI доступен по `/docs`, машиночитаемый контракт по `/openapi.json`.
+
+Telegram-авторизация принимает подписанные данные запуска возрастом до пяти минут и выдаёт access JWT на 15 минут. Mini App держит JWT в памяти. По окончании сессии студент открывает Mini App из бота снова. Вход и привязка недоступны на стенде без настроек Telegram. [Проверка данных запуска](https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app)
