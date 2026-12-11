@@ -4,9 +4,9 @@
 
 | Метод и путь | Доступ | Запрос | Результат |
 | --- | --- | --- | --- |
-| POST /auth/login | Все | `login`, `password`, `client` (web или mobile) | `user`, `access_token`, `expires_in`, refresh в cookie или `refresh_token` |
-| POST /auth/refresh | Refresh JWT | `refresh_token` для mobile, пустой объект для web | Новая пара JWT по правилам выбранного клиента |
-| POST /auth/logout | Refresh JWT | Тот же формат, что для refresh | 204, отзыв сессии входа |
+| POST /auth/login | Все | `login`, `password` | `user`, `access_token`, `expires_in` и refresh JWT в HttpOnly cookie |
+| POST /auth/refresh | Refresh JWT в cookie | Пустой объект | Новый access JWT в ответе и обновлённый refresh JWT в cookie |
+| POST /auth/logout | Refresh JWT в cookie | Пустой объект | 204, отзыв сессии входа и очистка cookie |
 | GET /schedule | Обе роли | `date` (день по Москве, по умолчанию сегодня), `days` (1–7), пагинация | Занятия роли с источником, признаком ручной правки, геозоной и состоянием сессии |
 | POST /schedule/import | Обе роли | `week` (дата в выбранной неделе) | Состояние импорта расписания учётной записи в ННГУ: `LOCAL`, `LOADING`, `READY`, `STALE` или `UNAVAILABLE` |
 | GET /schedule/options | Преподаватель | — | Списки групп и корпусов для формы занятия |
@@ -18,8 +18,8 @@
 | GET /sessions/{id}/attendance | Владелец | Пагинация | Отметки с именами, идентификаторами студентов и признаком `has_location` |
 | GET /sessions/{id}/attendance/{student_id}/location | Владелец | — | Координаты, погрешность в метрах и название корпуса. 404, если точка отсутствует |
 | POST /attendance/qr/preview | Студент | `token` | Имя авторизованного студента, занятие и уже сохранённая отметка при наличии |
-| POST /attendance/qr | Студент | `token`, `latitude`, `longitude`, `horizontal_accuracy` (м) | Подтверждённая отметка после проверки QR и геозоны |
-| POST /attendance/geo | Студент | `schedule_id`, `latitude`, `longitude`, `horizontal_accuracy` (м) | Отметка с временем, способом и статусом |
+| POST /attendance/qr | Студент | `token`, `latitude`, `longitude`, `horizontal_accuracy` (м) | 200 и отметка после проверки QR и геозоны. Допустимый повтор возвращает исходную отметку |
+| POST /attendance/geo | Студент | `schedule_id`, `latitude`, `longitude`, `horizontal_accuracy` (м) | 200 и отметка с временем, способом и статусом. Допустимый повтор возвращает исходную отметку |
 | GET /student/attendance | Студент | Пагинация | Личная история с названиями занятий |
 
 401 означает, что нужна действующая авторизация, 403 означает запрет для роли, 404 для отсутствующего или недоступного ресурса, 409 для неподходящего состояния, 422 для недопустимых данных, QR или геопозиции. 429 возвращает `Retry-After` для ограниченных запросов. Swagger UI доступен по `/docs`, машиночитаемый контракт по `/openapi.json`.

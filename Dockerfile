@@ -2,7 +2,6 @@ FROM node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00
 WORKDIR /src
 COPY package*.json ./
 COPY clients/web/package.json clients/web/
-COPY clients/mobile/package.json clients/mobile/
 COPY clients/shared/package.json clients/shared/
 RUN npm ci --workspace @attendance/web --workspace @attendance/shared --include-workspace-root=false --no-audit --no-fund
 COPY clients/web clients/web

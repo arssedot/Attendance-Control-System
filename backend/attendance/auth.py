@@ -11,7 +11,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .db import Db
 from .errors import fail, unauthenticated
-from .models import Client, Login, Refresh, Tokens, User
+from .models import Input, Login, Tokens, User
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 hasher = PasswordHasher(memory_cost=32768, time_cost=3, parallelism=2)
@@ -22,7 +22,7 @@ COOKIE_NAME = "attendance_refresh"
 COOKIE_PATH = "/api/v1/auth"
 ISSUER = "attendance"
 AUTH_ROW = """
-    SELECT a.id AS auth_id, a.refresh_id, a.client, a.expires_at,
+    SELECT a.id AS auth_id, a.refresh_id, a.expires_at,
            u.id, u.login, u.display_name, u.role, u.group_id
     FROM auth_sessions a JOIN users u ON u.id = a.user_id
     WHERE a.id = %s AND a.user_id = %s AND a.expires_at > clock_timestamp()
@@ -57,22 +57,14 @@ def issue_tokens(request: Request, response: Response, row: dict, now: datetime)
     access_until = min(row["expires_at"], now + ACCESS_LIFETIME)
     access = encode_token(settings.auth_key, row, "access", uuid4(), now, access_until)
     refresh = encode_token(settings.auth_key, row, "refresh", row["refresh_id"], now, row["expires_at"])
-    if row["client"] == "web":
-        response.set_cookie(
-            COOKIE_NAME, refresh, max_age=int((row["expires_at"] - now).total_seconds()),
-            path=COOKIE_PATH, secure=settings.secure_cookies, httponly=True, samesite="strict",
-        )
-        refresh = None
+    response.set_cookie(
+        COOKIE_NAME, refresh, max_age=int((row["expires_at"] - now).total_seconds()),
+        path=COOKIE_PATH, secure=settings.secure_cookies, httponly=True, samesite="strict",
+    )
     return Tokens(
         user=User.model_validate(row), access_token=access,
-        expires_in=int((access_until - now).total_seconds()), refresh_token=refresh,
+        expires_in=int((access_until - now).total_seconds()),
     )
-
-
-def incoming_refresh(request: Request, payload: Refresh) -> tuple[str | None, Client]:
-    if payload.refresh_token is not None:
-        return payload.refresh_token, "mobile"
-    return request.cookies.get(COOKIE_NAME), "web"
 
 
 def current_user(
@@ -105,7 +97,7 @@ Teacher = Annotated[dict, Depends(teacher)]
 Student = Annotated[dict, Depends(student)]
 
 
-@router.post("/login", response_model_exclude_none=True)
+@router.post("/login")
 def login(payload: Login, request: Request, response: Response, conn: Db) -> Tokens:
     row = conn.execute(
         "SELECT id, login, display_name, role, password_hash FROM users WHERE login = %s",
@@ -117,26 +109,24 @@ def login(payload: Login, request: Request, response: Response, conn: Db) -> Tok
         row = None
     if row is None:
         fail(401, "INVALID_CREDENTIALS", "Проверьте логин и пароль.")
-    if payload.client == "mobile" and row["role"] != "ROLE_STUDENT":
-        fail(403, "CLIENT_FORBIDDEN", "В мобильное приложение входит студент.")
     now = datetime.now(UTC)
     conn.execute("DELETE FROM auth_sessions WHERE expires_at <= %s", (now,))
-    row.update(auth_id=uuid4(), refresh_id=uuid4(), client=payload.client, expires_at=now + REFRESH_LIFETIME)
+    row.update(auth_id=uuid4(), refresh_id=uuid4(), expires_at=now + REFRESH_LIFETIME)
     conn.execute(
-        "INSERT INTO auth_sessions (id, user_id, refresh_id, client, expires_at) VALUES (%s, %s, %s, %s, %s)",
-        (row["auth_id"], row["id"], row["refresh_id"], row["client"], row["expires_at"]),
+        "INSERT INTO auth_sessions (id, user_id, refresh_id, expires_at) VALUES (%s, %s, %s, %s)",
+        (row["auth_id"], row["id"], row["refresh_id"], row["expires_at"]),
     )
     return issue_tokens(request, response, row, now)
 
 
-@router.post("/refresh", response_model_exclude_none=True)
-def refresh(payload: Refresh, request: Request, response: Response, conn: Db) -> Tokens:
-    encoded, client = incoming_refresh(request, payload)
+@router.post("/refresh")
+def refresh(payload: Input, request: Request, response: Response, conn: Db) -> Tokens:
+    encoded = request.cookies.get(COOKIE_NAME)
     if not encoded:
         unauthenticated()
     claims = token_claims(request, encoded, "refresh")
     row = conn.execute(AUTH_ROW + " FOR UPDATE OF a", (claims["sid"], claims["sub"])).fetchone()
-    if row is None or row["refresh_id"] != claims["jti"] or row["client"] != client:
+    if row is None or row["refresh_id"] != claims["jti"]:
         unauthenticated()
     row["refresh_id"] = uuid4()
     conn.execute("UPDATE auth_sessions SET refresh_id = %s WHERE id = %s", (row["refresh_id"], row["auth_id"]))
@@ -144,8 +134,8 @@ def refresh(payload: Refresh, request: Request, response: Response, conn: Db) ->
 
 
 @router.post("/logout", status_code=204)
-def logout(payload: Refresh, request: Request, conn: Db) -> Response:
-    encoded, client = incoming_refresh(request, payload)
+def logout(payload: Input, request: Request, conn: Db) -> Response:
+    encoded = request.cookies.get(COOKIE_NAME)
     if encoded:
         try:
             claims = token_claims(request, encoded, "refresh")
@@ -154,8 +144,8 @@ def logout(payload: Refresh, request: Request, conn: Db) -> Response:
                 raise
         else:
             conn.execute(
-                "DELETE FROM auth_sessions WHERE id = %s AND user_id = %s AND client = %s",
-                (claims["sid"], claims["sub"], client),
+                "DELETE FROM auth_sessions WHERE id = %s AND user_id = %s",
+                (claims["sid"], claims["sub"]),
             )
     response = Response(status_code=204)
     response.delete_cookie(

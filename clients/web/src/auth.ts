@@ -19,7 +19,7 @@ export function refresh(): Promise<Tokens> {
 export async function login(login: string, password: string): Promise<Tokens> {
   return serialized(async () => {
     const result = await apiRequest<Tokens>('', '/auth/login', {
-      method: 'POST', body: { login, password, client: 'web' },
+      method: 'POST', body: { login, password },
     })
     accessToken = result.access_token
     return result

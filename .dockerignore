@@ -18,8 +18,7 @@
 !clients/web/vite.config.ts
 !clients/web/src/
 !clients/web/src/**
-!clients/mobile/
-!clients/mobile/package.json
 !clients/shared/
 !clients/shared/package.json
 !clients/shared/api.ts
+!clients/shared/location.ts

@@ -7,7 +7,7 @@ import pytest
 from conftest import PASSWORD, QR_KEY
 from fastapi.testclient import TestClient
 
-from attendance.auth import hasher
+from attendance.auth import COOKIE_NAME, hasher
 from attendance.config import MOSCOW
 from attendance.domain import QrProof, sign_qr, to_micros
 from attendance.manage import DEMO_GROUP
@@ -16,8 +16,8 @@ PREFIX = "/api/v1"
 GEO = {"latitude": 56.2955, "longitude": 43.9833, "horizontal_accuracy": 8}
 
 
-def login(client, name, user_type):
-    response = client.post(f"{PREFIX}/auth/login", json={"login": name, "password": PASSWORD, "client": user_type})
+def login(client, name):
+    response = client.post(f"{PREFIX}/auth/login", json={"login": name, "password": PASSWORD})
     assert response.status_code == 200, response.text
     return response.json(), response
 
@@ -39,10 +39,10 @@ def open_lesson(client, teacher, lesson_id, **values):
 
 
 def test_manual_lesson_and_renewed_qr_outside_schedule(client, seeded_database):
-    teacher = headers(login(client, "teacher", "web")[0])
-    student = headers(login(client, "student", "web")[0])
-    student2 = headers(login(client, "student2", "web")[0])
-    outsider = headers(login(client, "other", "web")[0])
+    teacher = headers(login(client, "teacher")[0])
+    student = headers(login(client, "student")[0])
+    student2 = headers(login(client, "student2")[0])
+    outsider = headers(login(client, "other")[0])
     options_url = f"{PREFIX}/schedule/options"
     assert_error(client.get(options_url, headers=student), 403, "ROLE_FORBIDDEN")
     options = client.get(options_url, headers=teacher).json()
@@ -93,9 +93,9 @@ def assert_error(response, status, code):
 
 
 def test_qr_flow_is_idempotent_and_private(client, seeded_database):
-    teacher = headers(login(client, "teacher", "web")[0])
-    student = headers(login(client, "student", "mobile")[0])
-    outsider = headers(login(client, "other", "mobile")[0])
+    teacher = headers(login(client, "teacher")[0])
+    student = headers(login(client, "student")[0])
+    outsider = headers(login(client, "other")[0])
     lesson = current_lesson(client, teacher)
     session = open_lesson(client, teacher, lesson["id"])
     assert session["qr_image"].startswith("data:image/png;base64,")
@@ -135,8 +135,8 @@ def test_qr_flow_is_idempotent_and_private(client, seeded_database):
 
 
 def test_geo_and_late_cutoff(client, seeded_database):
-    teacher = headers(login(client, "teacher", "web")[0])
-    student = headers(login(client, "student", "mobile")[0])
+    teacher = headers(login(client, "teacher")[0])
+    student = headers(login(client, "student")[0])
     lesson = current_lesson(client, teacher)
     session = open_lesson(client, teacher, lesson["id"], late_after_minutes=0)
     route = f"{PREFIX}/attendance/geo"
@@ -182,9 +182,9 @@ def test_rotation_close_expiry_and_foreign_teacher(client, seeded_database):
             "INSERT INTO users (id, login, display_name, password_hash, role) VALUES (%s, %s, %s, %s, 'ROLE_TEACHER')",
             (uuid4(), "other_teacher", "Преподаватель другой группы", hasher.hash(PASSWORD)),
         )
-    teacher = headers(login(client, "teacher", "web")[0])
-    other_teacher = headers(login(client, "other_teacher", "web")[0])
-    student = headers(login(client, "student", "mobile")[0])
+    teacher = headers(login(client, "teacher")[0])
+    other_teacher = headers(login(client, "other_teacher")[0])
+    student = headers(login(client, "student")[0])
     lesson = current_lesson(client, teacher)
     assert_error(client.post(f"{PREFIX}/sessions", headers=other_teacher, json={"schedule_id": lesson["id"]}),
                  404, "SCHEDULE_NOT_FOUND")
@@ -219,20 +219,19 @@ def test_rotation_close_expiry_and_foreign_teacher(client, seeded_database):
 
 
 def test_refresh_rotation_logout_and_rate_limit(client):
-    web, response = login(client, "teacher", "web")
+    web, response = login(client, "teacher")
     cookie = response.headers["set-cookie"].lower()
     assert "httponly" in cookie and "secure" in cookie and "samesite=strict" in cookie
     assert "refresh_token" not in web
-    assert client.post(f"{PREFIX}/auth/refresh", json={}).status_code == 200
-    mobile, _ = login(client, "student", "mobile")
-    payload = {"refresh_token": mobile["refresh_token"]}
-    rotated = client.post(f"{PREFIX}/auth/refresh", json=payload)
+    original_refresh = response.cookies[COOKIE_NAME]
+    rotated = client.post(f"{PREFIX}/auth/refresh", json={})
     assert rotated.status_code == 200
-    assert rotated.json()["refresh_token"] != mobile["refresh_token"]
-    assert_error(client.post(f"{PREFIX}/auth/refresh", json=payload), 401, "UNAUTHENTICATED")
-    assert client.post(f"{PREFIX}/auth/logout", json={"refresh_token": rotated.json()["refresh_token"]}).status_code == 204
-    assert_error(client.get(f"{PREFIX}/schedule", headers=headers(mobile)), 401, "UNAUTHENTICATED")
-    for _ in range(18):
+    assert rotated.cookies[COOKIE_NAME] != original_refresh
+    replay = client.post(f"{PREFIX}/auth/refresh", json={}, headers={"Cookie": f"{COOKIE_NAME}={original_refresh}"})
+    assert_error(replay, 401, "UNAUTHENTICATED")
+    assert client.post(f"{PREFIX}/auth/logout", json={}).status_code == 204
+    assert_error(client.get(f"{PREFIX}/schedule", headers=headers(rotated.json())), 401, "UNAUTHENTICATED")
+    for _ in range(19):
         assert_error(client.post(f"{PREFIX}/auth/login", json={}), 422, "VALIDATION_ERROR")
     limited = client.post(f"{PREFIX}/auth/login", json={})
     assert_error(limited, 429, "RATE_LIMITED")
@@ -251,12 +250,12 @@ def test_concurrent_registration_preserves_all_distinct_students(client, seeded_
                 """,
             [(uuid4(), name, name, password_hash, DEMO_GROUP) for name in names],
         )
-    teacher = headers(login(client, "teacher", "web")[0])
+    teacher = headers(login(client, "teacher")[0])
     lesson = current_lesson(client, teacher)
     session = open_lesson(client, teacher, lesson["id"])
     token = qr_token(seeded_database, session)
     students = [
-        headers(login(TestClient(client.app, client=(f"10.0.2.{index + 1}", 48123)), name, "mobile")[0])
+        headers(login(TestClient(client.app, client=(f"10.0.2.{index + 1}", 48123)), name)[0])
         for index, name in enumerate(names)
     ]
 
