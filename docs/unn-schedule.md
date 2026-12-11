@@ -37,13 +37,15 @@ docker compose run --rm --no-deps unn-sync python -m attendance.unn_sync sync
 
 ## Учебные кабинеты ННГУ
 
-На приватном локальном стенде можно создать учебные аккаунты с паролем из `DEMO_PASSWORD`. Пример использует группу `3823Б1ПР3` и расписание преподавателя с идентификатором `3912`. Подставьте нужные отображаемые имена учебных аккаунтов.
+Для демонстрационных кабинетов задайте логины в `UNN_DEMO_TEACHER_LOGIN` и `UNN_DEMO_STUDENT_LOGIN` локального `.env`. Пароли задаются в `UNN_DEMO_TEACHER_PASSWORD` и `UNN_DEMO_STUDENT_PASSWORD` и должны содержать от 12 до 256 символов. При пустых переменных используются логины `teacher-unn`, `student-unn` и пароль `DEMO_PASSWORD`. Повторный запуск с теми же значениями сохраняет действующие сессии.
+
+Пример использует логин `lebedevig`, группу `3823Б1ПР3` и расписание преподавателя с идентификатором `3912`.
 
 ```sh
 docker compose exec -T unn-sync python -m attendance.unn_sync bind-group 281474976735128
 docker compose run --rm --no-deps seed python -m attendance.manage seed-unn-demo --group "3823Б1ПР3" --teacher-name "<имя преподавателя>" --student-name "<имя студента>"
-docker compose exec -T unn-sync python -m attendance.unn_sync bind-teacher teacher-unn 3912
+docker compose exec -T unn-sync python -m attendance.unn_sync bind-teacher lebedevig 3912
 docker compose exec -T unn-sync python -m attendance.unn_sync sync
 ```
 
-Для входа через [https://localhost](https://localhost) используйте `teacher-unn` или `student-unn`. Студенческий кабинет использует расписание целой группы. Перейдите на следующую неделю стрелкой рядом с датой. Ссылка «ННГУ» над списком открывает источник для сверки.
+Веб-кабинет и Telegram Mini App используют одни и те же учётные данные Attendance. Студенческий кабинет показывает расписание группы. Стрелки рядом с датой переключают недели. Ссылка «ННГУ» над списком открывает источник для сверки.

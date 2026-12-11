@@ -114,6 +114,10 @@ services:
     environment:
       DATABASE_URL: *database-url
       DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+      UNN_DEMO_TEACHER_LOGIN: ${UNN_DEMO_TEACHER_LOGIN:-}
+      UNN_DEMO_TEACHER_PASSWORD: ${UNN_DEMO_TEACHER_PASSWORD:-}
+      UNN_DEMO_STUDENT_LOGIN: ${UNN_DEMO_STUDENT_LOGIN:-}
+      UNN_DEMO_STUDENT_PASSWORD: ${UNN_DEMO_STUDENT_PASSWORD:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

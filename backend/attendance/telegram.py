@@ -7,11 +7,12 @@ from typing import Annotated
 from urllib.parse import parse_qsl
 
 from fastapi import APIRouter, Header, Request, Response
+from psycopg.errors import UniqueViolation
 from pydantic import Field
 
 from .auth import (
     ACCESS_LIFETIME,
-    Student,
+    CurrentUser,
     create_auth_session,
     issue_access,
     revoke_auth_session,
@@ -33,6 +34,7 @@ class TelegramInit(Input):
 class TelegramLink(TelegramInit):
     login: str = Field(min_length=1, max_length=254)
     password: str = Field(min_length=1, max_length=256)
+    replace_existing: bool = False
 
 
 def verified_telegram_id(init_data: str, bot_token: str, now: datetime) -> int:
@@ -79,13 +81,13 @@ def exchange(payload: TelegramInit, request: Request, conn: Db) -> Tokens:
     row = conn.execute(
         """
         SELECT u.id, u.login, u.display_name, u.role
-        FROM telegram_accounts t JOIN users u ON u.id = t.student_id
-        WHERE t.telegram_id = %s AND u.role = 'ROLE_STUDENT'
+        FROM telegram_accounts t JOIN users u ON u.id = t.user_id
+        WHERE t.telegram_id = %s
         """,
         (telegram_id,),
     ).fetchone()
     if row is None:
-        fail(404, "TELEGRAM_NOT_LINKED", "Привяжите учётную запись студента.")
+        fail(404, "TELEGRAM_NOT_LINKED", "Привяжите учётную запись Attendance.")
     return issue_access(request, create_auth_session(conn, row, now, ACCESS_LIFETIME), now)
 
 
@@ -94,23 +96,25 @@ def link(payload: TelegramLink, request: Request, conn: Db) -> Tokens:
     now = datetime.now(UTC)
     telegram_id = request_identity(request, payload, now)
     row = verify_credentials(conn, payload.login, payload.password)
-    if row["role"] != "ROLE_STUDENT":
-        fail(403, "ROLE_FORBIDDEN", "Для привязки нужна учётная запись студента.")
-    conn.execute(
-        "INSERT INTO telegram_accounts (telegram_id, student_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-        (telegram_id, row["id"]),
-    )
-    matched = conn.execute(
-        "SELECT telegram_id FROM telegram_accounts WHERE telegram_id = %s AND student_id = %s",
-        (telegram_id, row["id"]),
-    ).fetchone()
+    try:
+        matched = conn.execute(
+            """
+            INSERT INTO telegram_accounts (telegram_id, user_id) VALUES (%s, %s)
+            ON CONFLICT (telegram_id) DO UPDATE SET user_id = excluded.user_id
+            WHERE telegram_accounts.user_id = excluded.user_id OR %s
+            RETURNING user_id
+            """,
+            (telegram_id, row["id"], payload.replace_existing),
+        ).fetchone()
+    except UniqueViolation:
+        matched = None
     if not matched:
         fail(409, "TELEGRAM_LINK_CONFLICT", "Эта учётная запись Attendance или профиль Telegram уже привязаны.")
     return issue_access(request, create_auth_session(conn, row, now, ACCESS_LIFETIME), now)
 
 
 @router.post("/auth/telegram/logout", status_code=204)
-def logout(request: Request, conn: Db, user: Student) -> Response:
+def logout(request: Request, conn: Db, user: CurrentUser) -> Response:
     require_telegram(request.app.state.settings)
     revoke_auth_session(conn, user["auth_id"], user["id"])
     return Response(status_code=204)
@@ -135,7 +139,7 @@ def webhook(
     return {
         "method": "sendMessage",
         "chat_id": chat["id"],
-        "text": "Откройте Attendance, чтобы посмотреть расписание, подтвердить присутствие или открыть историю.",
+        "text": "Откройте личный кабинет Attendance.",
         "reply_markup": {"inline_keyboard": [[
             {"text": "Открыть Attendance", "web_app": {"url": f"{settings.public_base_url}/telegram"}},
         ]]},

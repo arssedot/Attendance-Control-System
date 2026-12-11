@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { ApiError, apiRequest, attendanceQrToken, type AuthorizedRequest, type Coordinates, type Tokens } from '@attendance/shared'
 import { Brand, ErrorNotice, messageOf } from './App'
 import { CredentialsForm } from './CredentialsForm'
+import { Dashboard } from './Dashboard'
 import { currentPosition } from './geolocation'
 import { QrConfirmation } from './QrConfirmation'
 import { StudentDashboard } from './StudentDashboard'
@@ -39,7 +40,8 @@ declare global {
 
 type Theme = 'telegram' | 'light' | 'dark'
 type AuthState =
-  | { kind: 'checking' | 'link' }
+  | { kind: 'checking' }
+  | { kind: 'link'; replaceExisting: boolean }
   | { kind: 'signed-out'; message?: string }
   | { kind: 'error'; message: string }
   | { kind: 'signed-in'; session: Tokens }
@@ -112,7 +114,7 @@ function MiniApp({ webApp, themeControl }: { webApp: TelegramWebApp; themeContro
       })
       .catch(cause => {
         if (!active) return
-        if (cause instanceof ApiError && cause.code === 'TELEGRAM_NOT_LINKED') setAuth({ kind: 'link' })
+        if (cause instanceof ApiError && cause.code === 'TELEGRAM_NOT_LINKED') setAuth({ kind: 'link', replaceExisting: false })
         else setAuth({ kind: 'error', message: messageOf(cause) })
       })
     return () => { active = false }
@@ -133,8 +135,9 @@ function MiniApp({ webApp, themeControl }: { webApp: TelegramWebApp; themeContro
   }, [accessToken])
 
   async function link(login: string, password: string) {
+    const replaceExisting = auth.kind === 'link' && auth.replaceExisting
     const linked = await apiRequest<Tokens>('', '/auth/telegram/link', {
-      method: 'POST', body: { init_data: webApp.initData, login, password },
+      method: 'POST', body: { init_data: webApp.initData, login, password, replace_existing: replaceExisting },
     })
     savePreference(signOutKey, '0')
     setAuth({ kind: 'signed-in', session: linked })
@@ -172,16 +175,27 @@ function MiniApp({ webApp, themeControl }: { webApp: TelegramWebApp; themeContro
   }
 
   if (!session) {
-    return <Screen title={auth.kind === 'link' ? 'Привязка учётной записи' : 'Вход в кабинет'}
+    return <Screen title={auth.kind === 'link' && !auth.replaceExisting ? 'Привязка учётной записи' : 'Вход в кабинет'}
       themeControl={themeControl} terminal={auth.kind === 'link'}>
       {auth.kind === 'error' && <><ErrorNotice message={auth.message} />
         <button className="button secondary" onClick={() => webApp.close()}>Закрыть приложение</button></>}
-      {auth.kind === 'link' && <><p className="muted">Войдите под своей учётной записью студента Attendance.</p>
-        <CredentialsForm onEnter={link} /></>}
+      {auth.kind === 'link' && <><p className="muted">Используйте логин и пароль от веб-кабинета Attendance.</p>
+        <CredentialsForm onEnter={link} />
+        {auth.replaceExisting && <button className="button secondary"
+          onClick={() => setAuth({ kind: 'signed-out' })}>Назад</button>}</>}
       {auth.kind === 'signed-out' && <>{auth.message && <p className="muted">{auth.message}</p>}
-        <button className="button primary" onClick={signIn}>Войти через Telegram</button></>}
+        <button className="button primary" onClick={signIn}>Войти через Telegram</button>
+        <button className="button secondary" onClick={() => {
+          setToken(undefined)
+          setScanError('')
+          setAuth({ kind: 'link', replaceExisting: true })
+        }}>Войти с логином и паролем</button></>}
       {auth.kind === 'checking' && <p className="muted" role="status">Проверяем вход…</p>}
     </Screen>
+  }
+
+  if (session.user.role === 'ROLE_TEACHER') {
+    return <Dashboard user={session.user} request={request} themeControl={themeControl} onLogout={logout} telegram />
   }
 
   const locate: typeof currentPosition = maxAccuracy => telegramPosition(webApp, maxAccuracy)
