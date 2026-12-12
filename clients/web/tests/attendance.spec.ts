@@ -1,11 +1,11 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import jsQR from 'jsqr'
-import type { Lesson, Tokens } from '@attendance/shared'
+import type { Lesson, Session, Tokens } from '@attendance/shared'
 
 const password = process.env.DEMO_PASSWORD
 const api = '/api/v1'
 
-async function student(request: APIRequestContext, login: string) {
+async function credentialsFor(request: APIRequestContext, login: string) {
   const response = await request.post(`${api}/auth/login`, { data: { login, password } })
   expect(response.status()).toBe(200)
   return { Authorization: `Bearer ${((await response.json()) as Tokens).access_token}` }
@@ -84,7 +84,7 @@ test('преподаватель открывает QR, студенты отм�
   } finally {
     await studentContext.close()
   }
-  const geoStudent = await student(request, 'student2')
+  const geoStudent = await credentialsFor(request, 'student2')
   const schedule = await request.get(`${api}/schedule`, { headers: geoStudent })
   expect(schedule.status()).toBe(200)
   const active = ((await schedule.json()) as Lesson[]).find(lesson => lesson.session_state === 'ACTIVE')
@@ -180,4 +180,71 @@ test('преподаватель добавляет и редактирует з
   expect(dateBounds?.width).toBeGreaterThanOrEqual(160)
   expect(dateBounds?.y).toBe(prevBounds?.y)
   expect(dateBounds?.y).toBe(nextBounds?.y)
+})
+
+test('6.4.2 мобильный браузер обрабатывает отказ геолокации и потерю сети', async ({ browser, request }) => {
+  const credentials = await credentialsFor(request, 'teacher')
+  const options = await request.get(`${api}/schedule/options`, { headers: credentials })
+  expect(options.ok()).toBeTruthy()
+  const { groups, buildings } = await options.json()
+  const group = groups.find((item: { name: string }) => item.name === 'ИВТ-301')
+  expect(group).toBeTruthy()
+  const now = new Date()
+  const subject = 'Мобильный браузер без разрешения и сети'
+  const created = await request.post(`${api}/schedule`, { headers: credentials, data: {
+    subject, group_id: group.id, building_id: buildings[0].id, room: '101',
+    starts_at: now.toISOString(), ends_at: new Date(now.getTime() + 55 * 60_000).toISOString(),
+  } })
+  expect(created.ok()).toBeTruthy()
+  const opened = await request.post(`${api}/sessions`, { headers: credentials, data: {
+    schedule_id: ((await created.json()) as Lesson).id, open_now: true,
+  } })
+  expect(opened.ok()).toBeTruthy()
+  const session: Session = await opened.json()
+  expect(session.check_in_url).toBeTruthy()
+  const roster = `${api}/sessions/${session.id}/attendance`
+  const context = await browser.newContext({
+    ignoreHTTPSErrors: true,
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    geolocation: { latitude: 56.2955, longitude: 43.9833, accuracy: 8 },
+    permissions: ['geolocation'],
+  })
+  try {
+    await context.addInitScript(() => {
+      const location = navigator.geolocation
+      const watch = location.watchPosition.bind(location)
+      location.watchPosition = (_success, error) => {
+        location.watchPosition = watch
+        queueMicrotask(() => error?.({
+          code: 1, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3, message: 'Permission denied',
+        }))
+        return 0
+      }
+    })
+    const page = await context.newPage()
+    await page.goto(session.check_in_url!)
+    await enter(page, 'student')
+    await expect(page.getByRole('heading', { name: subject })).toBeVisible()
+    const confirm = page.getByRole('button', { name: 'Подтвердить присутствие' })
+    await confirm.click()
+    await expect(page.getByRole('alert')).toContainText('Разрешите точную геопозицию')
+    expect(await (await request.get(roster, { headers: credentials })).json()).toEqual([])
+
+    await context.setOffline(true)
+    await confirm.click()
+    await expect(page.getByRole('alert')).toContainText('Проверьте подключение к сети')
+    expect(await (await request.get(roster, { headers: credentials })).json()).toEqual([])
+    await context.setOffline(false)
+    await confirm.click()
+    await expect(page.getByRole('status')).toContainText('Отметка сохранена')
+    await page.reload()
+    await expect(page.getByRole('status')).toContainText('Отметка сохранена')
+    expect(await (await request.get(roster, { headers: credentials })).json()).toMatchObject([
+      { student_name: 'Илья Соколов', method: 'QR' },
+    ])
+  } finally {
+    await context.close()
+  }
 })
