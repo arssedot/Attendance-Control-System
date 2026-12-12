@@ -26,13 +26,20 @@ export function ScheduleDates({ day, weekly, disabled, onDay, onWeekly }: {
   onDay: (day: string) => void
   onWeekly: (weekly: boolean) => void
 }) {
-  const { t } = usePreferences()
+  const { t, language, locale } = usePreferences()
+  const dateLabel = new Intl.DateTimeFormat(locale, {
+    day: '2-digit', month: language === 'en' ? 'short' : '2-digit', year: 'numeric', timeZone: 'Europe/Moscow',
+  }).format(moscowCalendarDay(day))
   return <div className="date-controls">
     <div className="date-stepper" role="group" aria-label={t('Выбор даты')}>
       <button className="icon-button outline" onClick={() => onDay(shiftMoscowDate(day, weekly ? -7 : -1))}
         disabled={disabled} aria-label={weekly ? t('Предыдущая неделя') : t('Предыдущий день')}>‹</button>
-      <input type="date" aria-label={t('Дата занятий')} value={day} disabled={disabled} min="1970-01-01" max="9998-12-31"
-        onChange={event => { if (event.target.value && event.target.validity.valid) onDay(event.target.value) }} />
+      <div className="schedule-date">
+        <input type="date" lang={locale} aria-label={t('Дата занятий')} value={day} disabled={disabled}
+          min="1970-01-01" max="9998-12-31"
+          onChange={event => { if (event.target.value && event.target.validity.valid) onDay(event.target.value) }} />
+        <time dateTime={day} aria-hidden="true">{dateLabel}</time>
+      </div>
       <button className="icon-button outline" onClick={() => onDay(shiftMoscowDate(day, weekly ? 7 : 1))}
         disabled={disabled} aria-label={weekly ? t('Следующая неделя') : t('Следующий день')}>›</button>
     </div>

@@ -19,6 +19,8 @@ router = APIRouter(tags=["schedule"])
 LESSONS = """
     SELECT sc.id, sc.subject, sc.room, sc.starts_at, sc.ends_at, sc.group_id, sc.building_id, sc.teacher_managed,
            COALESCE(NULLIF(sc.unn_building_name, ''), b.name, 'Место не указано') AS building_name,
+           COALESCE(unn_english('building', sc.unn_building_name), unn_english('building', b.name)) AS building_name_en,
+           unn_english('subject', sc.subject) AS subject_en, unn_english('room', sc.room) AS room_en,
            COALESCE(g.unn_code, g.name, NULLIF(sc.unn_group_names, ''), 'Группа не указана') AS group_name,
            COALESCE(NULLIF(sc.unn_teacher_name, ''), u.display_name, 'Преподаватель не указан') AS teacher_name,
            CASE WHEN sc.unn_event_id IS NULL THEN 'LOCAL' ELSE 'UNN' END AS source,
@@ -71,7 +73,7 @@ def schedule(
 @router.get("/schedule/options")
 def options(conn: Db, user: Teacher) -> ScheduleOptions:
     groups = conn.execute("SELECT id, COALESCE(unn_code, name) AS name FROM groups ORDER BY name").fetchall()
-    buildings = conn.execute("SELECT id, name FROM buildings ORDER BY name").fetchall()
+    buildings = conn.execute("SELECT id, name, unn_english('building', name) AS name_en FROM buildings ORDER BY name").fetchall()
     return ScheduleOptions(groups=groups, buildings=buildings)
 
 

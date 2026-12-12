@@ -31,9 +31,10 @@ function LessonList({ lessons, selected, onSelect, onEdit, onQr, weekly }: {
           <strong>{timeLabel(lesson.starts_at)}</strong><span>{timeLabel(lesson.ends_at)}</span>
         </div>
         <div className="lesson-body">
-          <strong>{lesson.subject}</strong>
+          <strong>{t(lesson.subject, lesson.subject_en)}</strong>
           <span className="lesson-meta">{t(lesson.group_name)}<span>·</span>
-            {t(lesson.building_name)}{lesson.room === '—' ? '' : `, ${t('ауд.')} ${lesson.room}`}</span>
+            {t(lesson.building_name, lesson.building_name_en)}
+            {lesson.room === '—' ? '' : `, ${t('ауд.')} ${t(lesson.room, lesson.room_en)}`}</span>
           {lesson.teacher_managed && <span className="lesson-meta">{lesson.source === 'UNN' ? t('Изменено в Attendance') : t('Добавлено вручную')}</span>}
           {lesson.session_state && <span className={`badge lesson-status ${lesson.session_state === 'ACTIVE' ? 'positive' : ''}`}>
             {t(sessionLabels[lesson.session_state])}

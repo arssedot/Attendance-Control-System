@@ -69,10 +69,13 @@ class SessionView(BaseModel):
 class Lesson(BaseModel):
     id: UUID
     subject: str
+    subject_en: str | None = None
     group_name: str
     teacher_name: str
     building_name: str
+    building_name_en: str | None = None
     room: str
+    room_en: str | None = None
     starts_at: datetime
     ends_at: datetime
     session_id: UUID | None
@@ -107,6 +110,7 @@ class LessonWrite(Input):
 class ScheduleOption(BaseModel):
     id: UUID
     name: str
+    name_en: str | None = None
 
 
 class ScheduleOptions(BaseModel):
@@ -142,9 +146,12 @@ class Mark(BaseModel):
 
 class QrPreview(BaseModel):
     subject: str
+    subject_en: str | None = None
     student_name: str
     building_name: str
+    building_name_en: str | None = None
     room: str
+    room_en: str | None = None
     starts_at: datetime
     max_accuracy_m: int | None = None
     mark: Mark | None
@@ -161,10 +168,12 @@ class MarkLocation(BaseModel):
     longitude: float
     horizontal_accuracy: float
     building_name: str
+    building_name_en: str | None = None
 
 
 class HistoryMark(Mark):
     subject: str
+    subject_en: str | None = None
     starts_at: datetime
 
 

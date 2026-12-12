@@ -90,7 +90,7 @@ export function SessionPanel({ lesson, request, onUpdate, panelRef }: {
   return <section className="panel session-panel" aria-busy={busy} aria-label={t('QR-код и регистрация')}
     tabIndex={-1} ref={panelRef}>
     <div className="panel-heading">
-      <div><h2>{t('QR-код и регистрация')}</h2><p>{lesson.subject} · {lesson.group_name}</p></div>
+      <div><h2>{t('QR-код и регистрация')}</h2><p>{t(lesson.subject, lesson.subject_en)} · {t(lesson.group_name)}</p></div>
       {image && <span className="badge positive end">{t('Открыта')}</span>}
     </div>
     {error && <ErrorNotice message={error} />}
@@ -150,8 +150,8 @@ export function SessionPanel({ lesson, request, onUpdate, panelRef }: {
     </form>}
     <dialog className="projector" ref={projector} aria-label={t('QR-код на проекторе')}>
       <button className="button secondary projector-close" onClick={() => projector.current?.close()}>{t('Закрыть показ')}</button>
-      <h2>{lesson.subject}</h2>
-      <p>{t('Группа')} {lesson.group_name} · {t('до')} {session ? timeLabel(session.expires_at) : ''}</p>
+      <h2>{t(lesson.subject, lesson.subject_en)}</h2>
+      <p>{t('Группа')} {t(lesson.group_name)} · {t('до')} {session ? timeLabel(session.expires_at) : ''}</p>
       {image && <img alt={t('QR-код занятия для проектора')} src={image} />}
       <div className="timer">{countdown(remaining)}</div>
     </dialog>

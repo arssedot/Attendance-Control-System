@@ -3,7 +3,7 @@ import { moscowDate, timeLabel, type AuthorizedRequest, type Lesson } from '@att
 import { ErrorNotice, messageOf } from './App'
 import { usePreferences } from './Preferences'
 
-interface Option { id: string; name: string }
+interface Option { id: string; name: string; name_en?: string | null }
 type Options = { groups: Option[]; buildings: Option[] }
 
 const localInput = (iso: string) => `${moscowDate(new Date(iso))}T${timeLabel(iso)}`
@@ -86,8 +86,8 @@ export function LessonEditor({ lesson, day, request, onClose, onSave }: {
           </div>
           <label className="field">{t('Корпус')}<select name="building_id" required={!imported || Boolean(lesson.building_id)}
             defaultValue={lesson?.building_id ?? ''}>
-            <option value="">{imported ? lesson.building_name : t('Выберите корпус')}</option>
-            {options.buildings.map(building => <option key={building.id} value={building.id}>{building.name}</option>)}
+            <option value="">{imported ? t(lesson.building_name, lesson.building_name_en) : t('Выберите корпус')}</option>
+            {options.buildings.map(building => <option key={building.id} value={building.id}>{t(building.name, building.name_en)}</option>)}
           </select></label>
           <div className="form-grid">
             <label className="field">{t('Начало')}<input type="datetime-local" name="starts_at" required

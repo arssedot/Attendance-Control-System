@@ -22,6 +22,19 @@ def building_key(name: str) -> str:
     return normalized(name).casefold()
 
 
+def save_english(conn: psycopg.Connection, lessons: list[Lesson]):
+    translations = {(kind, original): value for lesson in lessons for kind, original, value in lesson.english}
+    with conn.cursor() as cursor:
+        cursor.executemany(
+            """
+            INSERT INTO unn_english_text (kind, original, translation) VALUES (%s, %s, %s)
+            ON CONFLICT (kind, original) DO UPDATE SET translation = excluded.translation
+            WHERE unn_english_text.translation IS DISTINCT FROM excluded.translation
+            """,
+            [(kind, original, translations[kind, original]) for kind, original in sorted(translations)],
+        )
+
+
 def reconcile(
     conn: psycopg.Connection, group: dict, week: date, lessons: list[Lesson],
     teacher_events: dict[int, set[int]],
@@ -34,6 +47,7 @@ def reconcile(
         ).fetchone()
         if bound != {key: group[key] for key in ("unn_id", "unn_code")}:
             raise SourceError("Group binding changed during sync")
+        save_english(conn, lessons)
 
         owners: dict[int, list[UUID]] = defaultdict(list)
         for row in conn.execute("SELECT id, unn_id FROM users WHERE unn_id IS NOT NULL FOR SHARE"):
@@ -112,6 +126,7 @@ def reconcile_teacher(conn: psycopg.Connection, teacher: dict, week: date, lesso
             (teacher["id"], teacher["unn_id"]),
         ).fetchone():
             raise SourceError("Teacher binding changed during sync")
+        save_english(conn, lessons)
         for lesson in lessons:
             conn.execute(
                 """

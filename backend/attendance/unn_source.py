@@ -1,6 +1,7 @@
 import json
+import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
 from urllib.parse import urlencode
@@ -14,6 +15,7 @@ EVENTS = re.compile(r"(?m)^\s*events\s*:\s*")
 WEEK_START = re.compile(r"\bdefaultDate\s*:\s*['\"](\d{4}-\d{2}-\d{2})['\"]")
 EMPTY_WEEK = re.compile(r"<h5\b[^>]*>\s*Нет расписания\s*</h5>", re.IGNORECASE)
 TIME_RANGE = re.compile(r"\d{2}:\d{2}(?::\d{2})?\s*[-–]\s*\d{2}:\d{2}(?::\d{2})?")
+LOG = logging.getLogger("attendance.unn")
 
 
 class SourceError(ValueError):
@@ -92,9 +94,10 @@ class Lesson:
     starts_at: datetime
     ends_at: datetime
     groups: tuple[str, ...] = ()
+    english: tuple[tuple[str, str, str], ...] = ()
 
 
-def parse_week(html: str, week: date, group_code: str | None = None) -> list[Lesson]:
+def week_events(html: str, week: date) -> list[dict]:
     match = EVENTS.search(html)
     if not match:
         if EMPTY_WEEK.search(html):
@@ -107,7 +110,16 @@ def parse_week(html: str, week: date, group_code: str | None = None) -> list[Les
         events, _ = json.JSONDecoder().raw_decode(html, match.end())
         if not isinstance(events, list):
             raise SourceError("Schedule events must be an array")
-        return parse_events(events, week, group_code)
+        return events
+    except SourceError:
+        raise
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise SourceError("Unexpected event format in UNN schedule") from exc
+
+
+def parse_week(html: str, week: date, group_code: str | None = None) -> list[Lesson]:
+    try:
+        return parse_events(week_events(html, week), week, group_code)
     except SourceError:
         raise
     except (KeyError, TypeError, ValueError, OverflowError) as exc:
@@ -117,6 +129,16 @@ def parse_week(html: str, week: date, group_code: str | None = None) -> list[Les
 def local_datetime(value: str) -> datetime:
     result = datetime.fromisoformat(value)
     return result.replace(tzinfo=MOSCOW) if result.tzinfo is None else result.astimezone(MOSCOW)
+
+
+def event_text(tooltip: str) -> tuple[str, str, str, str]:
+    parser = TooltipLines()
+    parser.feed(tooltip)
+    lines = [normalized("".join(line)) for line in parser.lines]
+    if len(lines) < 4 or not TIME_RANGE.fullmatch(lines[-1]):
+        raise SourceError("Schedule event tooltip is incomplete")
+    building, _, room = lines[-2].partition(",")
+    return lines[0], ", ".join(filter(None, lines[1:-2])), normalized(building), normalized(room) or "—"
 
 
 def parse_events(events: list[dict], week: date, group_code: str | None) -> list[Lesson]:
@@ -132,34 +154,51 @@ def parse_events(events: list[dict], week: date, group_code: str | None) -> list
         start, end = local_datetime(event["start"]), local_datetime(event["end"])
         if not week <= start.date() < week + timedelta(days=7) or end <= start:
             raise SourceError("Schedule event is outside the requested week or has invalid times")
-        tooltip = TooltipLines()
-        tooltip.feed(event["tooltip"])
-        lines = [normalized("".join(line)) for line in tooltip.lines]
-        if len(lines) < 4 or not lines[0] or not TIME_RANGE.fullmatch(lines[-1]):
+        subject, teacher, building, room = event_text(event["tooltip"])
+        if not subject:
             raise SourceError("Schedule event tooltip is incomplete")
-        building, separator, room = lines[-2].partition(",")
         identifier = external_id(event["id"])
-        lesson = Lesson(
-            identifier, lines[0], ", ".join(filter(None, lines[1:-2])),
-            normalized(building), normalized(room) if separator and room.strip() else "—", start, end, groups,
-        )
+        lesson = Lesson(identifier, subject, teacher, building, room, start, end, groups)
         if identifier in lessons and lessons[identifier] != lesson:
             raise SourceError("Conflicting events with the same identifier")
         lessons[identifier] = lesson
     return list(lessons.values())
 
 
+def attach_english(lessons: list[Lesson], events: list[dict]) -> list[Lesson]:
+    originals = {lesson.id: lesson for lesson in lessons}
+    translated = {}
+    for event in events:
+        try:
+            lesson = originals.get(external_id(event["id"]))
+            if not lesson or (local_datetime(event["start"]), local_datetime(event["end"])) != (
+                lesson.starts_at, lesson.ends_at,
+            ):
+                continue
+            subject, _, building, room = event_text(event["tooltip"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        pairs = (
+            ("subject", lesson.subject, subject), ("building", lesson.building, building), ("room", lesson.room, room),
+        )
+        translated[lesson.id] = tuple(
+            (kind, original, value) for kind, original, value in pairs
+            if original and value and value not in (original, "—")
+        )
+    return [replace(lesson, english=translated[lesson.id]) if lesson.id in translated else lesson for lesson in lessons]
+
+
 class UnnSchedule:
     def __init__(self):
         self.http = build_opener(NoRedirect)
 
-    def post(self, endpoint: str, day: date, mode: int, **params) -> str:
+    def post(self, endpoint: str, day: date, mode: int, *, timeout: int = 10, **params) -> str:
         body = urlencode({
             "date": day.isoformat(), "type": 2, "view": 2, "typemenu": mode, "lang": 0, "wid": 1280,
             **params,
         }).encode()
         request = Request(URL + endpoint, data=body, headers={"User-Agent": "Attendance/1.0 (UNN schedule sync)"})
-        with self.http.open(request, timeout=10) as response:
+        with self.http.open(request, timeout=timeout) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
         if len(raw) > MAX_RESPONSE_BYTES:
             raise SourceError("UNN response is too large")
@@ -174,7 +213,18 @@ class UnnSchedule:
         return parser.options
 
     def group_week(self, week: date, identifier: int, code: str) -> list[Lesson]:
-        return parse_week(self.post("schedule.php", week, 1, gr=identifier), week, code)
+        return self.schedule_week(week, 1, code, gr=identifier)
 
     def teacher_lessons(self, week: date, identifier: int) -> list[Lesson]:
-        return parse_week(self.post("schedule.php", week, 2, lec=identifier), week)
+        return self.schedule_week(week, 2, None, lec=identifier)
+
+    def schedule_week(self, week: date, mode: int, code: str | None, **params) -> list[Lesson]:
+        lessons = parse_week(self.post("schedule.php", week, mode, **params), week, code)
+        if not lessons:
+            return lessons
+        try:
+            english = week_events(self.post("schedule.php", week, mode, lang=1, timeout=4, **params), week)
+        except (OSError, SourceError, UnicodeError) as error:
+            LOG.warning("UNN English schedule unavailable week=%s error=%s", week, type(error).__name__)
+            return lessons
+        return attach_english(lessons, english)

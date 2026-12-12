@@ -142,10 +142,10 @@ export function StudentDashboard({
                   <strong>{timeLabel(lesson.starts_at)}</strong><span>{timeLabel(lesson.ends_at)}</span>
                 </div>
                 <div className="lesson-body">
-                  <strong>{lesson.subject}</strong>
+                  <strong>{t(lesson.subject, lesson.subject_en)}</strong>
                   <span className="lesson-meta">{t(lesson.teacher_name)} · {t(lesson.group_name)}</span>
-                  <span className="lesson-meta">{t(lesson.building_name)}
-                    {lesson.room === '—' ? '' : `, ${t('ауд.')} ${lesson.room}`}</span>
+                  <span className="lesson-meta">{t(lesson.building_name, lesson.building_name_en)}
+                    {lesson.room === '—' ? '' : `, ${t('ауд.')} ${t(lesson.room, lesson.room_en)}`}</span>
                 </div>
                 {lesson.marked ? <span className="badge positive">{t('Отметка сохранена')}</span>
                   : lesson.session_state === 'ACTIVE' && <button className="button secondary" disabled={pending}
@@ -156,7 +156,8 @@ export function StudentDashboard({
                   <div className="lesson-time">
                     <span>{lessonDay(mark.created_at, locale)}</span><strong>{timeLabel(mark.created_at)}</strong>
                   </div>
-                  <div className="lesson-body"><strong>{mark.subject}</strong><span className="lesson-meta">{t(methodLabel(mark.method))}</span></div>
+                  <div className="lesson-body"><strong>{t(mark.subject, mark.subject_en)}</strong>
+                    <span className="lesson-meta">{t(methodLabel(mark.method))}</span></div>
                   <span className="badge">{t(statusLabel(mark.status))}</span>
                 </li>)}
               </ul> : <p className="empty-inline">{t('Отметок пока нет.')}</p>)}
