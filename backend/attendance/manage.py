@@ -1,13 +1,15 @@
 import argparse
 import hashlib
 import os
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import psycopg
 from argon2.exceptions import VerifyMismatchError
 
 from .auth import hasher
+from .config import MOSCOW
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_LOCK = 203807243
@@ -128,6 +130,72 @@ def seed_unn_demo(conn: psycopg.Connection, password: str, args):
             conn.execute("DELETE FROM auth_sessions WHERE user_id = %s", (updated[0],))
 
 
+def seed_location_demo(conn: psycopg.Connection, teacher_login: str, student_login: str, password: str, day: date):
+    if not 12 <= len(password) <= 256:
+        raise ValueError("UNN_DEMO_STUDENT_PASSWORD or DEMO_PASSWORD must be between 12 and 256 characters")
+    conn.execute("SELECT pg_advisory_xact_lock(%s)", (SCHEMA_LOCK,))
+    teacher = conn.execute(
+        "SELECT id FROM users WHERE login = %s AND role = 'ROLE_TEACHER' AND unn_id = 3912", (teacher_login,),
+    ).fetchone()
+    if teacher is None:
+        raise SystemExit("Bind the demo teacher to UNN lecturer 3912 first.")
+    building_id = uuid5(NAMESPACE_URL, "attendance/location-demo/building")
+    conn.execute(
+        """
+        INSERT INTO buildings (id, name, latitude, longitude, radius_m, max_accuracy_m)
+        VALUES (%s, 'Тестовый корпус', 56.315917, 44.022324, 220, 150)
+        ON CONFLICT (id) DO NOTHING
+        """,
+        (building_id,),
+    )
+    students = {
+        "3823Б1ПР1": "demo-3823b1pr1",
+        "3823Б1ПР2": "demo-3823b1pr2",
+        "3823Б1ПР3": student_login,
+        "3823Б1ПР4": "demo-3823b1pr4",
+        "3826С1СБ1": "demo-3826s1sb1",
+    }
+    starts = datetime.combine(day, time(18), MOSCOW)
+    for code, login in students.items():
+        group = conn.execute("SELECT id FROM groups WHERE unn_code = %s", (code,)).fetchone()
+        if group is None:
+            raise SystemExit(f"Bind UNN group {code} first.")
+        current = conn.execute(
+            "SELECT id, role, group_id, password_hash FROM users WHERE login = %s FOR UPDATE", (login,),
+        ).fetchone()
+        if code == "3823Б1ПР3":
+            if current is None or current[1:3] != ("ROLE_STUDENT", group[0]):
+                raise SystemExit(f"Create the existing demo student for {code} first.")
+        else:
+            student_id = uuid5(NAMESPACE_URL, f"attendance/location-demo/student/{code}")
+            if current is None:
+                conn.execute(
+                    """
+                    INSERT INTO users (id, login, display_name, role, group_id, password_hash)
+                    VALUES (%s, %s, %s, 'ROLE_STUDENT', %s, %s)
+                    """,
+                    (student_id, login, f"Тестовый студент {code}", group[0], hasher.hash(password)),
+                )
+            elif current[:3] != (student_id, "ROLE_STUDENT", group[0]):
+                raise SystemExit(f"Cannot reuse demo login {login} because it has conflicting data.")
+            else:
+                try:
+                    hasher.verify(current[3], password)
+                except VerifyMismatchError:
+                    conn.execute("UPDATE users SET password_hash = %s WHERE id = %s", (hasher.hash(password), student_id))
+                    conn.execute("DELETE FROM auth_sessions WHERE user_id = %s", (student_id,))
+
+        lesson_id = uuid5(NAMESPACE_URL, f"attendance/location-demo/lesson/{teacher[0]}/{code}/{day}")
+        conn.execute(
+            """
+            INSERT INTO schedule (id, subject, group_id, teacher_id, building_id, room, starts_at, ends_at, teacher_managed)
+            VALUES (%s, 'Тест геолокации', %s, %s, %s, '—', %s, %s, true)
+            ON CONFLICT (id) DO NOTHING
+            """,
+            (lesson_id, group[0], teacher[0], building_id, starts, starts + timedelta(minutes=90)),
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description="Manage the Attendance database")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -137,12 +205,22 @@ def main():
     demo.add_argument("--group", required=True)
     demo.add_argument("--teacher-name", required=True)
     demo.add_argument("--student-name", required=True)
+    location_demo = commands.add_parser("seed-location-demo")
+    location_demo.add_argument("--date", type=date.fromisoformat, default=datetime.now(MOSCOW).date())
     args = parser.parse_args()
     with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5) as conn:
         if args.command == "seed-demo":
             seed_demo(conn, os.environ["DEMO_PASSWORD"])
         elif args.command == "seed-unn-demo":
             seed_unn_demo(conn, os.getenv("DEMO_PASSWORD", ""), args)
+        elif args.command == "seed-location-demo":
+            seed_location_demo(
+                conn,
+                os.getenv("UNN_DEMO_TEACHER_LOGIN") or "teacher-unn",
+                os.getenv("UNN_DEMO_STUDENT_LOGIN") or "student-unn",
+                os.getenv("UNN_DEMO_STUDENT_PASSWORD") or os.getenv("DEMO_PASSWORD", ""),
+                args.date,
+            )
         else:
             migrate(conn, down=args.command == "downgrade")
 

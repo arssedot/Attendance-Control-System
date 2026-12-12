@@ -4,18 +4,58 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+from conftest import PASSWORD
 from psycopg.rows import dict_row
-from test_api import PREFIX, assert_error, headers, login
+from test_api import PREFIX, assert_error, headers, login, open_lesson
 from test_unn_schedule import CODE, OFFICIAL_ID
 
 from attendance.config import MOSCOW
-from attendance.manage import DEMO_GROUP
+from attendance.manage import DEMO_GROUP, seed_location_demo
 from attendance.unn_source import Lesson
 from attendance.unn_sync import bind_group, bound_groups, import_requested_week, reconcile
 from attendance.unn_weeks import claim_week
 
 ROUTE = f"{PREFIX}/schedule"
 WEEK = date(2030, 9, 2)
+
+
+def test_location_demo_shares_one_test_lesson_per_group(client, seeded_database):
+    students = {
+        "3823Б1ПР1": "demo-3823b1pr1",
+        "3823Б1ПР2": "demo-3823b1pr2",
+        "3823Б1ПР3": "student",
+        "3823Б1ПР4": "demo-3823b1pr4",
+        "3826С1СБ1": "demo-3826s1sb1",
+    }
+    day = WEEK + timedelta(days=1)
+    with psycopg.connect(seeded_database) as conn:
+        conn.execute("UPDATE users SET unn_id = 3912 WHERE login = 'teacher'")
+        conn.execute("UPDATE groups SET unn_code = '3823Б1ПР3', unn_id = 3 WHERE id = %s", (DEMO_GROUP,))
+        for official_id, code in enumerate(students, start=10):
+            if code != "3823Б1ПР3":
+                bind_group(conn, official_id, code, None)
+        seed_location_demo(conn, "teacher", "student", PASSWORD, day)
+        seed_location_demo(conn, "teacher", "student", PASSWORD, day)
+
+    teacher = headers(login(client, "teacher")[0])
+    teacher_lessons = client.get(ROUTE, params={"date": day}, headers=teacher).json()
+    assert len(teacher_lessons) == len(students)
+    point = {"latitude": 56.315917, "longitude": 44.022324, "horizontal_accuracy": 150}
+    for group, username in students.items():
+        student = headers(login(client, username)[0])
+        lesson, = client.get(ROUTE, params={"date": day}, headers=student).json()
+        assert lesson["id"] == next(row["id"] for row in teacher_lessons if row["group_name"] == group)
+        assert lesson["subject"] == "Тест геолокации" and lesson["building_name"] == "Тестовый корпус"
+        assert lesson["max_accuracy_m"] == 150
+        session = open_lesson(client, teacher, lesson["id"], open_now=True)
+        mark = {**point, "schedule_id": lesson["id"]}
+        outside = client.post(f"{PREFIX}/attendance/geo", json={**mark, "longitude": 44.026}, headers=student)
+        assert_error(outside, 422, "GEO_OUTSIDE")
+        assert client.post(f"{PREFIX}/attendance/geo", json=mark, headers=student).status_code == 200
+        roster = f"{PREFIX}/sessions/{session['id']}/attendance"
+        row, = client.get(roster, headers=teacher).json()
+        location = client.get(f"{roster}/{row['student_id']}/location", headers=teacher)
+        assert location.json() == {**point, "building_name": "Тестовый корпус"}
 
 
 @pytest.fixture

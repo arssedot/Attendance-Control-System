@@ -7,7 +7,7 @@ import { CredentialsForm } from './CredentialsForm'
 import { SettingsButton, usePreferences } from './Preferences'
 
 export function Brand() {
-  return <div className="brand">Attendance</div>
+  return <div className="brand"><span className="brand-sign" aria-hidden="true">A</span>Attendance</div>
 }
 
 export function ErrorNotice({ message }: { message: string }) {
