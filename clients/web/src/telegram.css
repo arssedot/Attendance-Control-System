@@ -31,7 +31,7 @@
 }
 .telegram-screen {
   max-inline-size: 34rem;
-  padding: 12px var(--gutter) 24px;
+  padding: 14px var(--gutter) 24px;
 }
 .telegram-screen-header {
   display: flex;
@@ -42,7 +42,7 @@
 }
 .telegram-screen .login-card {
   inline-size: 100%;
-  padding: clamp(16px, 5vw, 28px);
+  padding: clamp(20px, 6vw, 28px);
 }
 .telegram-screen .login-card h1 {
   margin: 0;
@@ -55,22 +55,33 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 6px 10px;
-  padding: 8px var(--gutter) 0;
+  gap: 10px;
+  padding: 10px var(--gutter) 11px;
   background: var(--telegram-header, var(--surface));
   border-block-end: 1px solid var(--line);
 }
-.telegram-account { overflow-wrap: anywhere; }
+.telegram-account { overflow-wrap: anywhere; line-height: 1.25; }
 .telegram-account-actions { display: flex; align-items: center; gap: 4px; }
 .telegram-account-actions .nav-item { width: auto; padding-inline: 8px; }
-.telegram-dashboard-header nav { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.telegram-account-actions .settings-trigger { padding-inline: 10px; }
+.telegram-dashboard-header nav {
+  grid-column: 1 / -1;
+  justify-self: start;
+  display: flex;
+  max-inline-size: 100%;
+  padding: 3px;
+  gap: 3px;
+  border-radius: calc(var(--radius-control) + 3px);
+  background: var(--surface-soft);
+}
 .telegram-dashboard-header nav .nav-item {
   width: auto;
-  padding: 8px 4px;
-  border-block-end: 2px solid transparent;
-  font-size: .82rem;
+  justify-content: center;
+  min-block-size: 40px;
+  padding: 7px 12px;
+  font-size: .85rem;
 }
-.telegram-dashboard-header nav .nav-item.active { background: transparent; border-block-end-color: currentColor; }
+.telegram-dashboard-header nav .nav-item.active { background: var(--accent-soft); }
 
 .telegram-dashboard .content { gap: 12px; padding: 16px var(--gutter) 24px; }
 .telegram-dashboard .page-heading { align-items: center; gap: 8px; }
@@ -82,16 +93,18 @@
 }
 .telegram-dashboard .date-stepper {
   display: grid;
+  gap: 0;
   grid-template-columns: 44px minmax(0, 1fr) 44px;
   grid-column: 1 / -1;
 }
 .telegram-dashboard .date-stepper :is(input, button) { inline-size: 100%; min-block-size: 44px; }
 .telegram-dashboard .date-stepper input { padding-inline: 8px; }
 .telegram-dashboard .panel-heading { padding: 12px; }
+.telegram-dashboard .lesson-action { min-inline-size: 44px; min-block-size: 44px; }
 .telegram-dashboard .schedule-day-heading { padding-inline: 14px; }
 .telegram-dashboard .lesson-list { padding: 0 12px; gap: 0; }
 .telegram-dashboard .student-lesson {
-  grid-template-columns: 52px minmax(0, 1fr);
+  grid-template-columns: 48px minmax(0, 1fr);
   padding: 12px 0;
   gap: 8px;
   border: 0;
