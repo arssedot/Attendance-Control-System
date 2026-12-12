@@ -73,6 +73,21 @@ const english: Readonly<Record<string, string>> = {
   'Дисциплина': 'Subject',
   'Корпус': 'Building',
   'Учебный корпус': 'Building',
+  'Виртуальное': 'Virtual classroom',
+  'Дистанционная': 'Remote',
+  'Военная подготовка, 1 этаж': 'Military training, first floor',
+  'с/з 1(110)': 'Gym 1 (110)',
+  'Тестовый корпус': 'Test building',
+  'Спортивный комплекс на Гагарина': 'Gagarin Avenue Sports Complex',
+  'Тест геолокации': 'Location check-in test',
+  'Основы программирования': 'Basics of programming',
+  'Проектирование и архитектура программных систем': 'Design and architecture of software systems',
+  'Основы бэкенд-разработки': 'Backend Development Fundamentals',
+  'Алгебра и аналитическая геометрия': 'Algebra and Analytic Geometry',
+  'Экономика': 'Economics',
+  'Объектно-ориентированное проектирование': 'Object-Oriented Design',
+  'Базы данных': 'Databases',
+  'Архитектура программных систем': 'Software Systems Architecture',
   'Аудитория': 'Room',
   'ауд.': 'room',
   'Начало': 'Starts',
@@ -205,11 +220,15 @@ const english: Readonly<Record<string, string>> = {
   'Операция не выполнена. Повторите попытку.': 'The operation failed. Try again.',
 }
 
-export function translate(language: 'ru' | 'en', message: string): string {
+export function translate(language: 'ru' | 'en', message: string, official?: string | null): string {
   if (language === 'ru') return message
+  if (Object.hasOwn(english, message)) return english[message] ?? message
+  if (official) return official
   const accuracy = /^Погрешность (\d+) м, допустимо до (\d+) м\./.exec(message)
   if (accuracy) {
     return `Location accuracy is ${accuracy[1]} m. The limit is ${accuracy[2]} m. Enable precise location and try again near a window.`
   }
-  return Object.hasOwn(english, message) ? english[message] ?? message : message
+  const building = /^(ННГУ · )?(?:Учебный корпус|Корпус)\s*(?:№\s*)?(\d+)$/.exec(message)
+  if (building) return `${building[1] ? 'UNN · ' : ''}Building ${building[2]}`
+  return message
 }

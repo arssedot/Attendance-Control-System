@@ -28,6 +28,8 @@ def student_session(conn: Db, user: dict, target: UUID, *, by_qr: bool, lock: bo
         f"""
         SELECT se.id, se.schedule_id, se.issued_at, se.expires_at, se.late_at, se.closed_at, se.qr_version,
                sc.subject, sc.room, sc.starts_at, sc.ends_at, b.name AS building_name,
+               unn_english('subject', sc.subject) AS subject_en, unn_english('room', sc.room) AS room_en,
+               COALESCE(unn_english('building', sc.unn_building_name), unn_english('building', b.name)) AS building_name_en,
                b.latitude, b.longitude, b.radius_m, b.max_accuracy_m
         FROM sessions se
         JOIN schedule sc ON sc.id = se.schedule_id JOIN buildings b ON b.id = sc.building_id
@@ -125,7 +127,8 @@ def mark_by_geo(payload: GeoMark, conn: Db, user: Student) -> Mark:
 def history(conn: Db, user: Student, page: Page) -> list[HistoryMark]:
     rows = conn.execute(
         """
-        SELECT a.session_id, se.schedule_id, a.created_at, a.method, a.status, sc.subject, sc.starts_at
+        SELECT a.session_id, se.schedule_id, a.created_at, a.method, a.status, sc.subject, sc.starts_at,
+               unn_english('subject', sc.subject) AS subject_en
         FROM attendance a JOIN sessions se ON se.id = a.session_id JOIN schedule sc ON sc.id = se.schedule_id
         WHERE a.student_id = %s ORDER BY a.created_at DESC, a.session_id LIMIT %s OFFSET %s
         """,

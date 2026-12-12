@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { type Lesson, type Session, type Tokens } from '@attendance/shared'
+import { moscowCalendarDay, moscowDate, type Lesson, type Session, type Tokens } from '@attendance/shared'
 
 const botToken = process.env.TELEGRAM_BOT_TOKEN
 const password = process.env.DEMO_PASSWORD
@@ -82,6 +82,12 @@ test('Mini App использует логин Attendance, настройки и
   await settings.getByRole('button', { name: 'Done' }).click()
   await expect(root).toHaveAttribute('lang', 'en')
   await expect(page.getByRole('heading', { name: 'Schedule' })).toBeVisible()
+  const localisedLesson = page.locator('.student-lesson').filter({ hasText: 'Object-Oriented Design' })
+  await expect(localisedLesson).toContainText('Building 1')
+  const selectedDate = new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Europe/Moscow',
+  }).format(moscowCalendarDay(moscowDate()))
+  await expect(page.locator('.schedule-date time')).toHaveText(selectedDate)
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
   await page.getByRole('button', { name: 'Settings' }).click()

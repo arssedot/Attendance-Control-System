@@ -19,7 +19,7 @@ interface Preferences {
   setTheme: (theme: Theme) => void
   locale: 'ru-RU' | 'en-GB'
   telegram: boolean
-  t: (message: string) => string
+  t: (message: string, official?: string | null) => string
 }
 
 const PreferencesContext = createContext<Preferences | null>(null)
@@ -48,7 +48,7 @@ export function PreferencesProvider({ children, telegram = false, telegramScheme
   return <PreferencesContext value={{
     language, setLanguage, theme, setTheme, telegram,
     locale: language === 'en' ? 'en-GB' : 'ru-RU',
-    t: message => translate(language, message),
+    t: (message, official) => translate(language, message, official),
   }}>{children}</PreferencesContext>
 }
 

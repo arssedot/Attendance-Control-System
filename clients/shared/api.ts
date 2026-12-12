@@ -19,10 +19,13 @@ export interface Tokens {
 export interface Lesson {
   id: string
   subject: string
+  subject_en?: string | null
   group_name: string
   teacher_name: string
   building_name: string
+  building_name_en?: string | null
   room: string
+  room_en?: string | null
   starts_at: string
   ends_at: string
   session_id: string | null
@@ -65,9 +68,12 @@ export interface Coordinates {
 
 export interface QrPreview {
   subject: string
+  subject_en?: string | null
   student_name: string
   building_name: string
+  building_name_en?: string | null
   room: string
+  room_en?: string | null
   starts_at: string
   max_accuracy_m?: number | null
   mark: Mark | null
@@ -89,10 +95,12 @@ export interface MarkLocation {
   longitude: number
   horizontal_accuracy: number
   building_name: string
+  building_name_en?: string | null
 }
 
 export interface HistoryMark extends Mark {
   subject: string
+  subject_en?: string | null
   starts_at: string
 }
 

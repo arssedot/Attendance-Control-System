@@ -54,8 +54,9 @@ export function QrConfirmation({ user, token, request, locate = currentPosition,
       <button className="location-link" disabled={busy || actionBusy} onClick={onAction}>{actionLabel}</button>
     </div>
     {preview && <div className="check-in-lesson">
-      <h2>{preview.subject}</h2>
-      <span>{timeLabel(preview.starts_at)} · {t(preview.building_name)}{preview.room === '—' ? '' : ` · ${t('ауд.')} ${preview.room}`}</span>
+      <h2>{t(preview.subject, preview.subject_en)}</h2>
+      <span>{timeLabel(preview.starts_at)} · {t(preview.building_name, preview.building_name_en)}
+        {preview.room === '—' ? '' : ` · ${t('ауд.')} ${t(preview.room, preview.room_en)}`}</span>
     </div>}
     {mark ? <div className="check-in-result" role="status">
       {t('Отметка сохранена в')} {timeLabel(mark.created_at)} · {t(statusLabel(mark.status))}

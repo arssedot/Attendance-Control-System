@@ -160,6 +160,14 @@ h3 { font-size: 1rem; }
 .date-stepper :is(input, .icon-button.outline) { border-color: transparent; background: transparent; }
 .date-stepper .icon-button { min-width: 36px; font-size: 1.2rem; line-height: 1; }
 .date-stepper :focus-visible { outline-offset: -2px; }
+.schedule-date { display: grid; align-items: center; min-width: 0; }
+.schedule-date > * { grid-area: 1 / 1; }
+.schedule-date > input:not(:focus) { color: transparent; }
+.schedule-date > input:focus + time { visibility: hidden; }
+.schedule-date > time {
+  padding-inline: 8px 25px; pointer-events: none; white-space: nowrap;
+  font-size: .88rem; font-variant-numeric: tabular-nums;
+}
 .date-controls > :is(.select-control, .button) { align-self: stretch; }
 .date-controls select { height: 100%; }
 .schedule-heading { flex-wrap: wrap; }

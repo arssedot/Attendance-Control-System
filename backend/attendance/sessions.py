@@ -156,12 +156,13 @@ def roster(session_id: UUID, user: Teacher, conn: Db, page: Page) -> list[Roster
     return [RosterMark.model_validate(row) for row in rows]
 
 
-@router.get("/sessions/{session_id}/attendance/{student_id}/location", tags=["sessions"])
+@router.get("/sessions/{session_id}/attendance/{student_id}/location", tags=["sessions"], response_model_exclude_none=True)
 def mark_location(session_id: UUID, student_id: UUID, user: Teacher, conn: Db) -> MarkLocation:
     owned_session(session_id, user["id"], conn)
     row = conn.execute(
         """
-        SELECT geo.latitude, geo.longitude, geo.horizontal_accuracy, b.name AS building_name
+        SELECT geo.latitude, geo.longitude, geo.horizontal_accuracy, b.name AS building_name,
+               COALESCE(unn_english('building', sc.unn_building_name), unn_english('building', b.name)) AS building_name_en
         FROM attendance_geolocations geo
         JOIN sessions se ON se.id = geo.session_id
         JOIN schedule sc ON sc.id = se.schedule_id

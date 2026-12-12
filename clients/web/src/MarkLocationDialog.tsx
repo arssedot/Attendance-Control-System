@@ -34,7 +34,7 @@ export function MarkLocationDialog({ row, request, onClose }: { row: RosterMark;
       <div><dt>{t('Широта')}</dt><dd>{coordinate.format(point.latitude)}°</dd></div>
       <div><dt>{t('Долгота')}</dt><dd>{coordinate.format(point.longitude)}°</dd></div>
       <div><dt>{t('Погрешность')}</dt><dd>{accuracy.format(point.horizontal_accuracy)} {t('м')}</dd></div>
-      <div><dt>{t('Учебный корпус')}</dt><dd>{t(point.building_name)}</dd></div>
+      <div><dt>{t('Учебный корпус')}</dt><dd>{t(point.building_name, point.building_name_en)}</dd></div>
     </dl> : <p role="status" className="empty-inline">{t('Загружаем координаты…')}</p>}
   </dialog>
 }

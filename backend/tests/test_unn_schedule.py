@@ -86,11 +86,49 @@ def test_university_parser_reads_json_and_moscow_times():
         parse_week(html, PROVIDER_WEEK, "ДРУГАЯ")
 
 
+def test_english_feed_matches_events_and_keeps_incomplete_translations_optional(monkeypatch):
+    source = UnnSchedule()
+    event = {
+        "id": "5146", "resourceId": CODE, "start": "2026-11-18T09:00:00", "end": "2026-11-18T10:30:00",
+        "tooltip": "Основы программирования<br>Иванов И. И.<br>Корпус № 4, зал<br>09:00-10:30",
+    }
+    russian = [event, event | {"id": "5147"}, event | {"id": "5148"}]
+    english = [
+        event | {"tooltip": "Basics of programming<br>I. Ivanov<br>Building №4, Hall<br>09:00-10:30"},
+        event | {"id": "5147", "tooltip": "<br>I. Ivanov<br>Building №4, Hall<br>09:00-10:30"},
+        event | {"id": "5148", "start": "2026-11-18T09:15:00", "tooltip": "Wrong class<br>I. Ivanov<br>Other<br>09:15-10:30"},
+    ]
+
+    def post(*_, lang=0, **_params):
+        return f"defaultDate: '{PROVIDER_WEEK}',\nevents: " + json.dumps(english if lang else russian)
+
+    monkeypatch.setattr(source, "post", post)
+    first, second, third = source.group_week(PROVIDER_WEEK, OFFICIAL_ID, CODE)
+    assert first.subject == "Основы программирования"
+    assert first.english == (
+        ("subject", first.subject, "Basics of programming"),
+        ("building", first.building, "Building №4"), ("room", first.room, "Hall"),
+    )
+    assert second.english == first.english[1:]
+    assert third.english == ()
+
+    def unavailable(*args, lang=0, **params):
+        if lang:
+            raise URLError("unavailable")
+        return post(*args, **params)
+
+    monkeypatch.setattr(source, "post", unavailable)
+    assert source.group_week(PROVIDER_WEEK, OFFICIAL_ID, CODE) == [replace(item, english=()) for item in (first, second, third)]
+
+
 def test_unn_sync_maps_verified_owners_and_preserves_sessions(client, seeded_database):
     now = datetime.now(MOSCOW)
     week = monday(now.date())
-    lesson = Lesson(901, "Университетская пара", "Преподаватель ННГУ", "Корпус № 99", "402", now, now + timedelta(minutes=50))
-    removed = replace(lesson, id=902, subject="Переносимая пара")
+    lesson = Lesson(
+        901, "Университетская пара", "Преподаватель ННГУ", "Корпус № 99", "402", now, now + timedelta(minutes=50),
+        english=(("subject", "Университетская пара", "University class"), ("building", "Корпус № 99", "Building 99")),
+    )
+    removed = replace(lesson, id=902, subject="Переносимая пара", english=())
     teacher = headers(login(client, "teacher")[0])
     student = headers(login(client, "student")[0])
 
@@ -99,12 +137,13 @@ def test_unn_sync_maps_verified_owners_and_preserves_sessions(client, seeded_dat
         bind_group(conn, OFFICIAL_ID, CODE, local_name)
         group, = bound_groups(conn)
         assert reconcile(conn, group, week, [lesson, removed], {}) == (2, 0)
-        assert reconcile(conn, group, week, [lesson, removed], {}) == (0, 0)
+        assert reconcile(conn, group, week, [replace(lesson, english=()), removed], {}) == (0, 0)
         rows = client.get(f"{PREFIX}/schedule", headers=student).json()
         assert {item["source"] for item in rows} == {"UNN"}
         first = next(item for item in rows if item["subject"] == lesson.subject)
         assert first["teacher_name"] == lesson.teacher
         assert first["building_name"] == lesson.building
+        assert (first["subject_en"], first["building_name_en"]) == ("University class", "Building 99")
         assert first["geozone_configured"] is False
         assert client.get(f"{PREFIX}/schedule", headers=teacher).json() == []
 
@@ -123,6 +162,8 @@ def test_unn_sync_maps_verified_owners_and_preserves_sessions(client, seeded_dat
             f"{PREFIX}/attendance/geo", json={"schedule_id": first["id"], **GEO}, headers=student
         )
         assert marked.status_code == 200, marked.text
+        history = client.get(f"{PREFIX}/student/attendance", headers=student).json()
+        assert history[0]["subject_en"] == "University class"
 
         class UnavailableUnn:
             def teacher_lessons(self, *_):
