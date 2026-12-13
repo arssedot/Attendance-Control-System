@@ -173,10 +173,6 @@ def test_unn_sync_maps_verified_owners_and_preserves_sessions(client, seeded_dat
         conn.execute("UPDATE users SET unn_id = 601 WHERE login = 'teacher'")
         owners = {601: {901, 902}}
         assert reconcile(conn, group, week, [lesson, removed], owners) == (2, 0)
-        result = client.post(f"{PREFIX}/sessions", json={"schedule_id": first["id"], "open_now": True}, headers=teacher)
-        assert result.status_code == 409
-        assert result.json()["code"] == "GEOZONE_UNCONFIGURED"
-
         conn.execute("UPDATE buildings SET unn_name = %s", (building_key(lesson.building),))
         assert reconcile(conn, group, week, [lesson, removed], owners) == (2, 0)
         result = client.post(f"{PREFIX}/sessions", json={"schedule_id": first["id"], "open_now": True}, headers=teacher)

@@ -43,7 +43,7 @@ def open_session(
 ) -> SessionView:
     lesson = conn.execute(
         """
-        SELECT sc.starts_at, sc.ends_at, sc.group_id, sc.building_id, sc.unn_event_id,
+        SELECT sc.starts_at, sc.ends_at, sc.group_id, sc.unn_event_id,
                sc.unn_cancelled, sc.teacher_managed, g.unn_id
         FROM schedule sc LEFT JOIN groups g ON g.id = sc.group_id
         WHERE sc.id = %s AND sc.teacher_id = %s FOR UPDATE OF sc
@@ -65,8 +65,6 @@ def open_session(
         fail(409, "SCHEDULE_UNAVAILABLE", "Занятие отсутствует в текущем расписании.")
     if lesson["group_id"] is None:
         fail(409, "GROUP_UNLINKED", "Для занятия ещё не подключена учебная группа.")
-    if lesson["building_id"] is None:
-        fail(409, "GEOZONE_UNCONFIGURED", "Для корпуса занятия ещё не настроена геозона.")
     if not payload.open_now and not lesson["starts_at"] <= now < lesson["ends_at"]:
         fail(409, "OUTSIDE_LESSON", "Регистрацию можно открыть во время занятия.")
     expires_at = now + timedelta(minutes=payload.ttl_minutes)

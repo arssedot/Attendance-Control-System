@@ -27,12 +27,13 @@ def student_session(conn: Db, user: dict, target: UUID, *, by_qr: bool, lock: bo
     row = conn.execute(
         f"""
         SELECT se.id, se.schedule_id, se.issued_at, se.expires_at, se.late_at, se.closed_at, se.qr_version,
-               sc.subject, sc.room, sc.starts_at, sc.ends_at, b.name AS building_name,
+               sc.subject, sc.room, sc.starts_at, sc.ends_at,
+               COALESCE(b.name, NULLIF(sc.unn_building_name, ''), 'Место не указано') AS building_name,
                unn_english('subject', sc.subject) AS subject_en, unn_english('room', sc.room) AS room_en,
                COALESCE(unn_english('building', sc.unn_building_name), unn_english('building', b.name)) AS building_name_en,
                b.latitude, b.longitude, b.radius_m, b.max_accuracy_m
         FROM sessions se
-        JOIN schedule sc ON sc.id = se.schedule_id JOIN buildings b ON b.id = sc.building_id
+        JOIN schedule sc ON sc.id = se.schedule_id LEFT JOIN buildings b ON b.id = sc.building_id
         WHERE {selector} = %s AND sc.group_id = %s {locking}
         """,
         (target, user["group_id"]),
@@ -58,11 +59,9 @@ def registration_time(conn: Db, row: dict, qr: QrProof | None):
     return now
 
 
-def register(conn: Db, user: dict, row: dict, point: Coordinates, qr: QrProof | None = None) -> Mark:
-    previous = existing_mark(conn, row["id"], user["id"])
-    if previous:
-        return Mark.model_validate({**previous, "schedule_id": row["schedule_id"]})
-    now = registration_time(conn, row, qr)
+def validate_geolocation(row: dict, point: Coordinates):
+    if row["radius_m"] is None:
+        fail(409, "GEOZONE_UNCONFIGURED", "Для корпуса занятия ещё не настроена геозона.")
     if point.horizontal_accuracy > row["max_accuracy_m"]:
         fail(
             422, "GEO_INACCURATE",
@@ -72,6 +71,16 @@ def register(conn: Db, user: dict, row: dict, point: Coordinates, qr: QrProof | 
     distance = distance_m(point.latitude, point.longitude, row["latitude"], row["longitude"])
     if distance + point.horizontal_accuracy > row["radius_m"]:
         fail(422, "GEO_OUTSIDE", "Не удалось подтвердить ваше присутствие в геозоне корпуса.")
+
+
+def register(conn: Db, user: dict, row: dict, proof: QrProof | GeoMark) -> Mark:
+    previous = existing_mark(conn, row["id"], user["id"])
+    if previous:
+        return Mark.model_validate({**previous, "schedule_id": row["schedule_id"]})
+    qr = proof if isinstance(proof, QrProof) else None
+    now = registration_time(conn, row, qr)
+    if isinstance(proof, GeoMark):
+        validate_geolocation(row, proof)
     inserted = conn.execute(
         f"""
         INSERT INTO attendance (session_id, student_id, created_at, method, status)
@@ -80,13 +89,13 @@ def register(conn: Db, user: dict, row: dict, point: Coordinates, qr: QrProof | 
         """,
         (row["id"], user["id"], now, "QR" if qr else "GEO", "PRESENT" if now <= row["late_at"] else "LATE"),
     ).fetchone()
-    if inserted and qr is None:
+    if inserted and isinstance(proof, GeoMark):
         conn.execute(
             """
             INSERT INTO attendance_geolocations (session_id, student_id, latitude, longitude, horizontal_accuracy)
             VALUES (%s, %s, %s, %s, %s)
             """,
-            (row["id"], user["id"], point.latitude, point.longitude, point.horizontal_accuracy),
+            (row["id"], user["id"], proof.latitude, proof.longitude, proof.horizontal_accuracy),
         )
     result = inserted or existing_mark(conn, row["id"], user["id"])
     return Mark.model_validate({**result, "schedule_id": row["schedule_id"]})
@@ -114,7 +123,7 @@ def preview_qr(payload: QrCode, request: Request, conn: Db, user: Student) -> Qr
 def mark_by_qr(payload: QrMark, request: Request, conn: Db, user: Student) -> Mark:
     proof = verify_qr(payload.token, request)
     row = student_session(conn, user, proof.session_id, by_qr=True, lock=True)
-    return register(conn, user, row, payload, qr=proof)
+    return register(conn, user, row, proof)
 
 
 @router.post("/attendance/geo")

@@ -180,7 +180,7 @@ function MiniApp({ webApp }: { webApp: TelegramWebApp }) {
     </div>
     {checkIn && <Screen title={t('Подтверждение присутствия')} onBack={goBack} backDisabled={confirming}>
       {checkIn.kind === 'qr'
-        ? <QrConfirmation user={user} token={checkIn.token} request={request} locate={locate} onBusyChange={setConfirming} />
+        ? <QrConfirmation user={user} token={checkIn.token} request={request} onBusyChange={setConfirming} />
         : <CheckInResult mark={checkIn.mark} />}
     </Screen>}
   </>

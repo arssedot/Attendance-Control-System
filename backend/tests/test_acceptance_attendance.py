@@ -111,7 +111,7 @@ def test_new_late_cutoff_does_not_change_existing_mark(client, class_accounts, s
     updated = client.patch(path, json={"late_after_minutes": 20}, headers=teacher)
     assert updated.status_code == 200
     token = qr_token(seeded_database, updated.json())
-    observed = client.post(QR, json={"token": token, **GEO}, headers=second)
+    observed = client.post(QR, json={"token": token}, headers=second)
     assert observed.status_code == 200
     assert observed.json()["status"] == "PRESENT"
     original, newest = client.get(path + "/attendance", headers=teacher).json()
@@ -127,8 +127,8 @@ def test_switching_mark_methods_preserves_first_mark_and_its_location(client, cl
     path = f"{SESSIONS}/{session['id']}/attendance"
 
     geo = register_geo(client, first, lesson["id"])
-    assert client.post(QR, json={"token": token, **GEO}, headers=first).json() == geo
-    qr = client.post(QR, json={"token": token, **GEO}, headers=second)
+    assert client.post(QR, json={"token": token}, headers=first).json() == geo
+    qr = client.post(QR, json={"token": token}, headers=second)
     assert qr.status_code == 200
     assert register_geo(client, second, lesson["id"]) == qr.json()
 
@@ -144,7 +144,7 @@ def test_switching_mark_methods_preserves_first_mark_and_its_location(client, cl
 def test_closed_registration_returns_existing_mark_but_rejects_new_mark(client, class_accounts, seeded_database):
     teacher, first, second = class_accounts
     session = open_lesson(client, teacher, current_lesson(client, teacher)["id"])
-    payload = {"token": qr_token(seeded_database, session), **GEO}
+    payload = {"token": qr_token(seeded_database, session)}
     original = client.post(QR, json=payload, headers=first)
     assert original.status_code == 200
     path = f"{SESSIONS}/{session['id']}"

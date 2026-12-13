@@ -151,8 +151,9 @@ export function StudentDashboard({
                     {lesson.room === '—' ? '' : `, ${t('ауд.')} ${t(lesson.room, lesson.room_en)}`}</span>
                 </div>
                 {lesson.marked ? <span className="badge positive">{t('Отметка сохранена')}</span>
-                  : lesson.session_state === 'ACTIVE' && <button className="button secondary" disabled={pending}
-                    onClick={() => void run(() => register(lesson))}>{t('Отметиться по геолокации')}</button>}
+                  : onScan && lesson.geozone_configured && lesson.session_state === 'ACTIVE' &&
+                    <button className="button secondary" disabled={pending}
+                      onClick={() => void run(() => register(lesson))}>{t('Подтвердить геопозицию')}</button>}
               </li>} /> : !sourceMessage && <p className="empty-inline">{t('На выбранный период занятий нет.')}</p>)
               : (marks.length ? <ul className="lesson-list">
                 {marks.map(mark => <li className="lesson student-lesson" key={mark.session_id}>
