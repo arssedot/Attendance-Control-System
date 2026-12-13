@@ -128,8 +128,11 @@ class Coordinates(Input):
     horizontal_accuracy: float = Field(gt=0, le=100_000)
 
 
-class QrMark(QrCode, Coordinates):
-    pass
+class QrMark(QrCode):
+    # Older clients may still send coordinates. A QR check-in ignores them.
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    horizontal_accuracy: float | None = Field(default=None, gt=0, le=100_000)
 
 
 class GeoMark(Coordinates):

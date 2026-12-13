@@ -6,7 +6,7 @@ import psycopg
 import pytest
 from conftest import PASSWORD
 from psycopg.rows import dict_row
-from test_api import PREFIX, assert_error, headers, login, open_lesson
+from test_api import GEO, PREFIX, assert_error, headers, login, open_lesson, qr_token
 from test_unn_schedule import CODE, OFFICIAL_ID
 
 from attendance.config import MOSCOW
@@ -134,6 +134,20 @@ def imported_lesson(client, seeded_database):
         assert reconcile(conn, group, WEEK, [lesson], owners) == (1, 0)
         rows = client.get(ROUTE, params={"date": lesson.starts_at.date()}, headers=teacher).json()
         yield teacher, rows[0], conn, group, owners
+
+
+def test_imported_class_without_geofence_allows_qr_but_rejects_geo(client, imported_lesson, seeded_database):
+    teacher, lesson, conn, *_ = imported_lesson
+    student = headers(login(client, "student")[0])
+    conn.execute("UPDATE schedule SET building_id = NULL WHERE id = %s", (lesson["id"],))
+    session = open_lesson(client, teacher, lesson["id"], open_now=True)
+    geo = client.post(f"{PREFIX}/attendance/geo", json={"schedule_id": lesson["id"], **GEO}, headers=student)
+    assert_error(geo, 409, "GEOZONE_UNCONFIGURED")
+    token = qr_token(seeded_database, session)
+    preview = client.post(f"{PREFIX}/attendance/qr/preview", json={"token": token}, headers=student)
+    assert preview.status_code == 200 and preview.json()["building_name"] == lesson["building_name"]
+    mark = client.post(f"{PREFIX}/attendance/qr", json={"token": token}, headers=student)
+    assert mark.status_code == 200 and mark.json()["method"] == "QR"
 
 
 def test_imported_lesson_group_cannot_be_changed(client, imported_lesson):

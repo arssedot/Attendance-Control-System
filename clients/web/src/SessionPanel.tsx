@@ -86,7 +86,7 @@ export function SessionPanel({ lesson, request, onUpdate, panelRef }: {
     void save()
   }
 
-  const mayUpdate = (!sessionId && lesson.group_id && lesson.geozone_configured) || session !== null
+  const mayUpdate = (!sessionId && lesson.group_id) || session !== null
   return <section className="panel session-panel" aria-busy={busy} aria-label={t('QR-код и регистрация')}
     tabIndex={-1} ref={panelRef}>
     <div className="panel-heading">
@@ -107,7 +107,7 @@ export function SessionPanel({ lesson, request, onUpdate, panelRef }: {
         <p>{localLink
           ? t('Этот QR ведёт на localhost. На компьютере откройте ссылку в приватном окне. Для телефона выпустите QR с доступным телефону HTTPS-адресом Attendance в той же сети.')
           : t('Отсканируйте код камерой телефона или откройте ссылку в приватном окне браузера.')}</p>
-        <p>{t('Войдите как студент этой группы и проверьте название пары. Для пробной отметки разрешите геолокацию в корпусе. Подтверждение появится в журнале занятия.')}</p>
+        <p>{t('Войдите как студент этой группы. Отметка по QR появится в журнале занятия автоматически.')}</p>
         <label className="field">{t('Ссылка для студента')}<input value={link} readOnly onFocus={event => event.currentTarget.select()} /></label>
         <button className="button secondary" onClick={async () => {
           try {
@@ -122,9 +122,7 @@ export function SessionPanel({ lesson, request, onUpdate, panelRef }: {
     </div>}
     {!sessionId && <div className="session-preview"><p>{!lesson.group_id
       ? t('Подключите учебную группу, чтобы открыть регистрацию.')
-      : lesson.geozone_configured
-      ? t('Укажите, сколько минут действует QR, и нажмите «Открыть регистрацию».')
-      : t('Для корпуса занятия ещё не настроена геозона. Регистрация недоступна.')}</p></div>}
+      : t('Укажите, сколько минут действует QR, и нажмите «Открыть регистрацию».')}</p></div>}
     {session && !image && <div className="session-preview">
       <p>{session.state === 'CLOSED' ? t('Регистрация завершена.') : t('Срок регистрации истёк.')}</p>
     </div>}

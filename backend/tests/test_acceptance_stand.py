@@ -15,7 +15,7 @@ import psycopg
 import pytest
 from conftest import PASSWORD
 from psycopg.rows import dict_row
-from test_api import GEO, PREFIX, headers, login
+from test_api import PREFIX, headers, login
 
 from attendance.config import MOSCOW
 from attendance.manage import DEMO_GROUP
@@ -69,7 +69,7 @@ def test_load_registration_over_https(seeded_database):
 
         def mark(credentials):
             started = perf_counter()
-            response = api.post(f"{PREFIX}/attendance/qr", headers=credentials, json={"token": token, **GEO})
+            response = api.post(f"{PREFIX}/attendance/qr", headers=credentials, json={"token": token})
             return response, (perf_counter() - started) * 1000
 
         def start_together(credentials):

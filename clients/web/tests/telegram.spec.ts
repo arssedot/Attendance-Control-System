@@ -55,6 +55,7 @@ test('Mini App использует логин Attendance, настройки и
         showScanQrPopup(options, read) { read(${JSON.stringify(session.check_in_url)}) },
         LocationManager: { isLocationAvailable: true, init(callback) { callback() },
           getLocation(callback) {
+            document.documentElement.dataset.fixtureLocationRequested = 'true'
             callback({ latitude: 56.2955, longitude: 43.9833, horizontal_accuracy: 8 })
           }
         }
@@ -113,11 +114,13 @@ test('Mini App использует логин Attendance, настройки и
   const back = page.getByRole('button', { name: 'Назад', exact: true })
   await expect(back).toBeVisible()
   await expect(root).toHaveAttribute('data-telegram-back', 'shown')
+  await expect(page.getByRole('status')).toContainText('Отметка сохранена')
+  await expect(root).not.toHaveAttribute('data-fixture-location-requested', 'true')
+  await expect(page).toHaveURL(/\/telegram$/)
   await page.evaluate(() => window.dispatchEvent(new Event('fixtureBack')))
   await expect(page.getByRole('heading', { name: 'История', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Сканировать QR' }).click()
   await expect(page.locator('.telegram-screen').getByText('Илья Соколов')).toBeVisible()
-  await page.getByRole('button', { name: 'Подтвердить присутствие' }).click()
   await expect(page.getByRole('status')).toContainText('Отметка сохранена')
   await back.click()
   await expect(page.getByRole('heading', { name: 'История', exact: true })).toBeVisible()
@@ -125,7 +128,8 @@ test('Mini App использует логин Attendance, настройки и
   await expect(root).not.toHaveAttribute('data-telegram-back', 'shown')
   await page.getByRole('button', { name: 'Расписание', exact: true }).click()
   const geoLesson = page.locator('.student-lesson').filter({ hasText: 'Проверка Telegram GEO' })
-  await geoLesson.getByRole('button', { name: 'Отметиться по геолокации' }).click()
+  await geoLesson.getByRole('button', { name: 'Подтвердить геопозицию' }).click()
+  await expect(root).toHaveAttribute('data-fixture-location-requested', 'true')
   await expect(page.getByRole('status')).toContainText('Отметка сохранена')
   await back.click()
   await expect(geoLesson.getByText('Отметка сохранена')).toBeVisible()

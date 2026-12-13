@@ -93,8 +93,9 @@ test('6.5.24 сканер Mini App отклоняет посторонний QR'
 
   await scan.click()
   await expect(page.getByRole('heading', { name: subject })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Подтвердить присутствие' })).toBeEnabled()
-  expect(requests).toEqual([`${api}/attendance/qr/preview`])
+  await expect(page.getByRole('status')).toContainText('Отметка сохранена')
+  await expect(page).toHaveURL(/\/telegram$/)
+  expect(requests).toEqual([`${api}/attendance/qr/preview`, `${api}/attendance/qr`])
 })
 
 test('6.5.25 Mini App использует координаты браузера, если Telegram не сообщил точность', async ({
@@ -119,7 +120,7 @@ test('6.5.25 Mini App использует координаты браузера
     request => new URL(request.url()).pathname === `${api}/attendance/geo` && request.method() === 'POST',
   )
   const lesson = page.locator('.student-lesson').filter({ hasText: subject })
-  await lesson.getByRole('button', { name: 'Отметиться по геолокации' }).click()
+  await lesson.getByRole('button', { name: 'Подтвердить геопозицию' }).click()
   const expectedPoint = { latitude: location.latitude, longitude: location.longitude, horizontal_accuracy: 8 }
   expect((await geoRequest).postDataJSON()).toEqual({ schedule_id: session.schedule_id, ...expectedPoint })
   await expect(page.getByRole('status')).toContainText('Отметка сохранена')

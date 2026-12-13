@@ -59,24 +59,20 @@ test('преподаватель открывает QR, студенты отм�
   await page.getByText('Как проверить QR-код', { exact: true }).click()
   const studentContext = await page.context().browser()!.newContext({
     ignoreHTTPSErrors: true,
-    geolocation: { latitude: 56.30, longitude: 43.9833, accuracy: 8 },
-    permissions: ['geolocation'],
     viewport: { width: 390, height: 844 },
   })
   try {
+    await studentContext.addInitScript(() => {
+      const unexpectedLocation = () => { throw new Error('QR check-in must not ask for location') }
+      navigator.geolocation.watchPosition = unexpectedLocation
+      navigator.geolocation.getCurrentPosition = unexpectedLocation
+    })
     const studentPage = await studentContext.newPage()
     await studentPage.goto(link.href)
     await expect(studentPage.getByRole('heading', { name: 'Подтверждение присутствия' })).toBeVisible()
     await enter(studentPage, 'student')
     await expect(studentPage.getByText('Илья Соколов')).toBeVisible()
     await expect(studentPage.getByRole('heading', { name: 'Объектно-ориентированное проектирование' })).toBeVisible()
-    const confirm = studentPage.getByRole('button', { name: 'Подтвердить присутствие' })
-    await confirm.click()
-    await expect(studentPage.getByRole('alert')).toContainText('геозоне корпуса')
-    await studentContext.setGeolocation({ latitude: 56.2955, longitude: 43.9833, accuracy: 180 })
-    await confirm.click()
-    await expect(studentPage.getByRole('button', { name: 'Уточняем геопозицию…' })).toBeDisabled()
-    await studentContext.setGeolocation({ latitude: 56.29595, longitude: 43.9833, accuracy: 121 })
     await expect(studentPage.getByRole('status')).toContainText('Отметка сохранена')
     if (process.env.QA_SCREENSHOTS) {
       await studentPage.screenshot({ path: 'test-results/student-check-in.png', fullPage: true })
@@ -182,7 +178,7 @@ test('преподаватель добавляет и редактирует з
   expect(dateBounds?.y).toBe(nextBounds?.y)
 })
 
-test('6.4.2 мобильный браузер обрабатывает отказ геолокации и потерю сети', async ({ browser, request }) => {
+test('6.4.2 мобильный браузер повторяет автоматическую QR-отметку после потери сети', async ({ browser, request }) => {
   const credentials = await credentialsFor(request, 'teacher')
   const options = await request.get(`${api}/schedule/options`, { headers: credentials })
   expect(options.ok()).toBeTruthy()
@@ -190,7 +186,7 @@ test('6.4.2 мобильный браузер обрабатывает отка�
   const group = groups.find((item: { name: string }) => item.name === 'ИВТ-301')
   expect(group).toBeTruthy()
   const now = new Date()
-  const subject = 'Мобильный браузер без разрешения и сети'
+  const subject = 'Отметка в мобильном браузере при потере сети'
   const created = await request.post(`${api}/schedule`, { headers: credentials, data: {
     subject, group_id: group.id, building_id: buildings[0].id, room: '101',
     starts_at: now.toISOString(), ends_at: new Date(now.getTime() + 55 * 60_000).toISOString(),
@@ -208,36 +204,20 @@ test('6.4.2 мобильный браузер обрабатывает отка�
     viewport: { width: 390, height: 844 },
     isMobile: true,
     hasTouch: true,
-    geolocation: { latitude: 56.2955, longitude: 43.9833, accuracy: 8 },
-    permissions: ['geolocation'],
   })
   try {
-    await context.addInitScript(() => {
-      const location = navigator.geolocation
-      const watch = location.watchPosition.bind(location)
-      location.watchPosition = (_success, error) => {
-        location.watchPosition = watch
-        queueMicrotask(() => error?.({
-          code: 1, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3, message: 'Permission denied',
-        }))
-        return 0
-      }
-    })
     const page = await context.newPage()
+    await page.route(`**${api}/attendance/qr`, async route => {
+      await context.setOffline(true)
+      await route.abort('internetdisconnected')
+    }, { times: 1 })
     await page.goto(session.check_in_url!)
     await enter(page, 'student')
     await expect(page.getByRole('heading', { name: subject })).toBeVisible()
-    const confirm = page.getByRole('button', { name: 'Подтвердить присутствие' })
-    await confirm.click()
-    await expect(page.getByRole('alert')).toContainText('Разрешите точную геопозицию')
-    expect(await (await request.get(roster, { headers: credentials })).json()).toEqual([])
-
-    await context.setOffline(true)
-    await confirm.click()
     await expect(page.getByRole('alert')).toContainText('Проверьте подключение к сети')
     expect(await (await request.get(roster, { headers: credentials })).json()).toEqual([])
     await context.setOffline(false)
-    await confirm.click()
+    await page.getByRole('button', { name: 'Повторить отметку' }).click()
     await expect(page.getByRole('status')).toContainText('Отметка сохранена')
     await page.reload()
     await expect(page.getByRole('status')).toContainText('Отметка сохранена')
