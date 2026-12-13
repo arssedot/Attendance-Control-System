@@ -39,9 +39,9 @@ docker compose run --rm --no-deps unn-sync python -m attendance.unn_sync sync
 
 ## Учебные кабинеты ННГУ
 
-Для демонстрационных кабинетов задайте логины в `UNN_DEMO_TEACHER_LOGIN` и `UNN_DEMO_STUDENT_LOGIN` локального `.env`. Пароли задаются в `UNN_DEMO_TEACHER_PASSWORD` и `UNN_DEMO_STUDENT_PASSWORD` и должны содержать от 12 до 256 символов. При пустых переменных используются логины `teacher-unn`, `student-unn` и пароль `DEMO_PASSWORD`. Повторный запуск с теми же значениями сохраняет действующие сессии.
+Команда `docker compose run --rm --no-deps seed` создаёт кабинеты Лебедева и Борунова и ставит импорт расписания в очередь. Логины по умолчанию `lebedevig` и `borunovva`. Их можно переопределить в локальном `.env` через `UNN_DEMO_TEACHER_LOGIN` и `UNN_DEMO_STUDENT_LOGIN`. Пароли длиной от 12 до 256 символов задаются через `UNN_DEMO_TEACHER_PASSWORD` и `UNN_DEMO_STUDENT_PASSWORD`. Для пустых полей используется `DEMO_PASSWORD`. Повторный запуск с теми же значениями сохраняет действующие сессии.
 
-Пример использует логин `lebedevig`, группу `3823Б1ПР3` и расписание преподавателя с идентификатором `3912`.
+Следующий пример показывает ручную настройку демо-кабинетов. Он использует логин `lebedevig`, группу `3823Б1ПР3` и расписание преподавателя с идентификатором `3912`. Для обычного запуска достаточно команды `seed`.
 
 ```sh
 docker compose exec -T unn-sync python -m attendance.unn_sync bind-group 281474976735128

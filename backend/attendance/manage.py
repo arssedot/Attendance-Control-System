@@ -10,11 +10,16 @@ from argon2.exceptions import VerifyMismatchError
 
 from .auth import hasher
 from .config import MOSCOW
+from .unn_sync import bind_group, enqueue_current_weeks
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_LOCK = 203807243
 DEMO_GROUP = UUID("10000000-0000-0000-0000-000000000001")
 OTHER_GROUP = UUID("10000000-0000-0000-0000-000000000002")
+UNN_DEMO_GROUP_CODE = "3823Б1ПР3"
+UNN_DEMO_GROUP_ID = 281474976735128
+UNN_DEMO_LECTURER_ID = 3912
+UNN_DEMO_LOGINS = ("lebedevig", "borunovva")
 
 
 def migrate(conn: psycopg.Connection, down: bool = False):
@@ -76,18 +81,22 @@ def seed_demo(conn: psycopg.Connection, password: str):
     conn.execute((ROOT / "fixtures" / "demo_schedule.sql").read_text(encoding="utf-8"))
 
 
-def seed_unn_demo(conn: psycopg.Connection, password: str, args):
+def seed_unn_demo(
+    conn: psycopg.Connection, password: str, group_code: str, teacher_name: str, student_name: str,
+    *, default_logins: tuple[str, str] = ("teacher-unn", "student-unn"), replace_name: bool = True,
+) -> tuple[UUID, UUID]:
     conn.execute("SELECT pg_advisory_xact_lock(%s)", (SCHEMA_LOCK,))
-    group = conn.execute("SELECT id FROM groups WHERE unn_code = %s", (args.group,)).fetchone()
+    group = conn.execute("SELECT id FROM groups WHERE unn_code = %s", (group_code,)).fetchone()
     if group is None:
         raise SystemExit("Bind the official group before creating the demo accounts.")
-    for kind, name, group_id in (
-        ("teacher", args.teacher_name.strip(), None),
-        ("student", args.student_name.strip(), group[0]),
+    account_ids = []
+    for kind, name, group_id, default_login in (
+        ("teacher", teacher_name.strip(), None, default_logins[0]),
+        ("student", student_name.strip(), group[0], default_logins[1]),
     ):
         prefix = f"UNN_DEMO_{kind.upper()}"
         legacy_login = f"{kind}-unn"
-        login = (os.environ.get(f"{prefix}_LOGIN") or legacy_login).strip().lower()
+        login = (os.environ.get(f"{prefix}_LOGIN") or default_login).strip().lower()
         account_password = os.environ.get(f"{prefix}_PASSWORD") or password
         role = f"ROLE_{kind.upper()}"
         if not login or len(login) > 254:
@@ -117,17 +126,37 @@ def seed_unn_demo(conn: psycopg.Connection, password: str, args):
             ON CONFLICT (login) DO UPDATE SET display_name = excluded.display_name, group_id = excluded.group_id,
                 password_hash = excluded.password_hash
             WHERE users.role = excluded.role
+              AND (%s OR users.display_name = excluded.display_name)
               AND (users.group_id IS NOT DISTINCT FROM excluded.group_id OR NOT EXISTS (
                   SELECT 1 FROM attendance WHERE student_id = users.id
               ))
             RETURNING id
             """,
-            (uuid4(), login, name, role, group_id, password_hash),
+            (uuid4(), login, name, role, group_id, password_hash, replace_name),
         ).fetchone()
         if not updated:
             raise SystemExit(f"Cannot repurpose demo login {login} because it has conflicting data.")
         if not same_password:
             conn.execute("DELETE FROM auth_sessions WHERE user_id = %s", (updated[0],))
+        account_ids.append(updated[0])
+    return account_ids[0], account_ids[1]
+
+
+def seed_named_unn_demo(conn: psycopg.Connection, password: str):
+    conn.execute("SELECT pg_advisory_xact_lock(%s)", (SCHEMA_LOCK,))
+    group = conn.execute("SELECT name FROM groups WHERE unn_id = %s", (UNN_DEMO_GROUP_ID,)).fetchone()
+    bind_group(conn, UNN_DEMO_GROUP_ID, UNN_DEMO_GROUP_CODE, group[0] if group else None)
+    teacher_id, _ = seed_unn_demo(
+        conn, password, UNN_DEMO_GROUP_CODE, "Лебедев Илья Геннадьевич", "Борунов Владислав Алексеевич",
+        default_logins=UNN_DEMO_LOGINS, replace_name=False,
+    )
+    updated = conn.execute(
+        "UPDATE users SET unn_id = %s WHERE id = %s AND (unn_id IS NULL OR unn_id = %s)",
+        (UNN_DEMO_LECTURER_ID, teacher_id, UNN_DEMO_LECTURER_ID),
+    )
+    if not updated.rowcount:
+        raise SystemExit("The demo teacher is linked to a different UNN lecturer.")
+    enqueue_current_weeks(conn)
 
 
 def seed_location_demo(conn: psycopg.Connection, teacher_login: str, student_login: str, password: str, day: date):
@@ -135,7 +164,8 @@ def seed_location_demo(conn: psycopg.Connection, teacher_login: str, student_log
         raise ValueError("UNN_DEMO_STUDENT_PASSWORD or DEMO_PASSWORD must be between 12 and 256 characters")
     conn.execute("SELECT pg_advisory_xact_lock(%s)", (SCHEMA_LOCK,))
     teacher = conn.execute(
-        "SELECT id FROM users WHERE login = %s AND role = 'ROLE_TEACHER' AND unn_id = 3912", (teacher_login,),
+        "SELECT id FROM users WHERE login = %s AND role = 'ROLE_TEACHER' AND unn_id = %s",
+        (teacher_login, UNN_DEMO_LECTURER_ID),
     ).fetchone()
     if teacher is None:
         raise SystemExit("Bind the demo teacher to UNN lecturer 3912 first.")
@@ -151,7 +181,7 @@ def seed_location_demo(conn: psycopg.Connection, teacher_login: str, student_log
     students = {
         "3823Б1ПР1": "demo-3823b1pr1",
         "3823Б1ПР2": "demo-3823b1pr2",
-        "3823Б1ПР3": student_login,
+        UNN_DEMO_GROUP_CODE: student_login,
         "3823Б1ПР4": "demo-3823b1pr4",
         "3826С1СБ1": "demo-3826s1sb1",
     }
@@ -163,7 +193,7 @@ def seed_location_demo(conn: psycopg.Connection, teacher_login: str, student_log
         current = conn.execute(
             "SELECT id, role, group_id, password_hash FROM users WHERE login = %s FOR UPDATE", (login,),
         ).fetchone()
-        if code == "3823Б1ПР3":
+        if code == UNN_DEMO_GROUP_CODE:
             if current is None or current[1:3] != ("ROLE_STUDENT", group[0]):
                 raise SystemExit(f"Create the existing demo student for {code} first.")
         else:
@@ -199,8 +229,9 @@ def seed_location_demo(conn: psycopg.Connection, teacher_login: str, student_log
 def main():
     parser = argparse.ArgumentParser(description="Manage the Attendance database")
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("migrate", "downgrade", "seed-demo"):
+    for command in ("migrate", "downgrade"):
         commands.add_parser(command)
+    commands.add_parser("seed-demo", help="Create the local and UNN demo accounts")
     demo = commands.add_parser("seed-unn-demo")
     demo.add_argument("--group", required=True)
     demo.add_argument("--teacher-name", required=True)
@@ -210,14 +241,16 @@ def main():
     args = parser.parse_args()
     with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5) as conn:
         if args.command == "seed-demo":
-            seed_demo(conn, os.environ["DEMO_PASSWORD"])
+            password = os.environ["DEMO_PASSWORD"]
+            seed_demo(conn, password)
+            seed_named_unn_demo(conn, password)
         elif args.command == "seed-unn-demo":
-            seed_unn_demo(conn, os.getenv("DEMO_PASSWORD", ""), args)
+            seed_unn_demo(conn, os.getenv("DEMO_PASSWORD", ""), args.group, args.teacher_name, args.student_name)
         elif args.command == "seed-location-demo":
             seed_location_demo(
                 conn,
-                os.getenv("UNN_DEMO_TEACHER_LOGIN") or "teacher-unn",
-                os.getenv("UNN_DEMO_STUDENT_LOGIN") or "student-unn",
+                os.getenv("UNN_DEMO_TEACHER_LOGIN") or UNN_DEMO_LOGINS[0],
+                os.getenv("UNN_DEMO_STUDENT_LOGIN") or UNN_DEMO_LOGINS[1],
                 os.getenv("UNN_DEMO_STUDENT_PASSWORD") or os.getenv("DEMO_PASSWORD", ""),
                 args.date,
             )
