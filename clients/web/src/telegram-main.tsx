@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ApiError, apiRequest, attendanceQrToken, type AuthorizedRequest, type Coordinates, type Tokens } from '@attendance/shared'
+import { ApiError, apiRequest, attendanceQrToken, type AuthorizedRequest, type Coordinates, type Mark, type Tokens } from '@attendance/shared'
 import { Brand } from './App'
+import { CheckInResult } from './CheckInResult'
 import { CredentialsForm } from './CredentialsForm'
 import { Dashboard } from './Dashboard'
 import { currentPosition } from './geolocation'
@@ -32,6 +33,12 @@ interface TelegramWebApp {
   ready(): void
   showScanQrPopup(options: { text: string }, callback: (content: string) => boolean): void
   LocationManager?: LocationManager
+  BackButton?: {
+    show(): void
+    hide(): void
+    onClick(callback: () => void): void
+    offClick(callback: () => void): void
+  }
 }
 
 declare global {
@@ -39,6 +46,7 @@ declare global {
 }
 
 type AuthState = { kind: 'signed-out'; message?: string } | { kind: 'signed-in'; session: Tokens }
+type CheckIn = { kind: 'qr'; token: string } | { kind: 'geo'; mark: Mark }
 
 function telegramPosition(webApp: TelegramWebApp, maxAccuracy?: number | null): Promise<Coordinates> {
   const manager = webApp.LocationManager
@@ -65,9 +73,19 @@ function telegramPosition(webApp: TelegramWebApp, maxAccuracy?: number | null): 
   }).then(point => point ?? currentPosition(maxAccuracy))
 }
 
-function Screen({ title, children, terminal = false }: { title: string; children: ReactNode; terminal?: boolean }) {
+function Screen({ title, children, terminal = false, onBack, backDisabled = false }: {
+  title: string; children: ReactNode; terminal?: boolean; onBack?: () => void; backDisabled?: boolean
+}) {
+  const { t } = usePreferences()
   return <div className="telegram-screen">
-    <header className="telegram-screen-header"><Brand /><SettingsButton /></header>
+    <header className="telegram-screen-header">
+      <div className="telegram-screen-brand">
+        {onBack && <button type="button" className="icon-button outline telegram-back" aria-label={t('Назад')}
+          disabled={backDisabled} onClick={onBack}><span aria-hidden="true">←</span></button>}
+        <Brand />
+      </div>
+      <SettingsButton />
+    </header>
     <main>
       <section className={`panel login-card check-in-card${terminal ? ' terminal-card' : ''}`}>
         <h1>{title}</h1>
@@ -81,9 +99,23 @@ function MiniApp({ webApp }: { webApp: TelegramWebApp }) {
   const { t } = usePreferences()
   const [auth, setAuth] = useState<AuthState>({ kind: 'signed-out' })
   const [scanError, setScanError] = useState('')
-  const [token, setToken] = useState<string>()
+  const [checkIn, setCheckIn] = useState<CheckIn>()
+  const [confirming, setConfirming] = useState(false)
 
   useEffect(() => { webApp.ready() }, [webApp])
+  const goBack = useCallback(() => {
+    if (!confirming) setCheckIn(undefined)
+  }, [confirming])
+  useEffect(() => {
+    const button = webApp.BackButton
+    if (!button || !checkIn || auth.kind !== 'signed-in') return
+    button.onClick(goBack)
+    button.show()
+    return () => {
+      button.offClick(goBack)
+      button.hide()
+    }
+  }, [webApp, checkIn, auth.kind, goBack])
 
   const accessToken = auth.kind === 'signed-in' ? auth.session.access_token : undefined
   const request = useCallback<AuthorizedRequest>(async (path, options) => {
@@ -102,7 +134,8 @@ function MiniApp({ webApp }: { webApp: TelegramWebApp }) {
     const session = await apiRequest<Tokens>('', '/auth/login', {
       method: 'POST', body: { login, password, remember: false }, credentials: 'omit',
     })
-    setToken(undefined)
+    setCheckIn(undefined)
+    setConfirming(false)
     setScanError('')
     setAuth({ kind: 'signed-in', session })
   }
@@ -120,7 +153,7 @@ function MiniApp({ webApp }: { webApp: TelegramWebApp }) {
       if (!webApp.isVersionAtLeast('6.4')) throw new Error()
       webApp.showScanQrPopup({ text: t('Наведите камеру на QR-код занятия.') }, value => {
         const code = attendanceQrToken(value)
-        if (code) setToken(code)
+        if (code) setCheckIn({ kind: 'qr', token: code })
         else setScanError('Этот код не распознан. Отсканируйте QR-код занятия с экрана преподавателя.')
         return true
       })
@@ -140,12 +173,17 @@ function MiniApp({ webApp }: { webApp: TelegramWebApp }) {
   }
 
   const locate: typeof currentPosition = maxAccuracy => telegramPosition(webApp, maxAccuracy)
-  if (token) return <Screen title={t('Подтверждение присутствия')}>
-    <QrConfirmation user={user} token={token} request={request} locate={locate}
-      actionLabel={t('К расписанию')} onAction={() => setToken(undefined)} />
-  </Screen>
-  return <StudentDashboard user={user} request={request} locate={locate} onScan={scan}
-    screenError={scanError} onLogout={logout} />
+  return <>
+    <div hidden={Boolean(checkIn)}>
+      <StudentDashboard user={user} request={request} locate={locate} onScan={scan} active={!checkIn}
+        screenError={scanError} onLogout={logout} onGeoMark={mark => setCheckIn({ kind: 'geo', mark })} />
+    </div>
+    {checkIn && <Screen title={t('Подтверждение присутствия')} onBack={goBack} backDisabled={confirming}>
+      {checkIn.kind === 'qr'
+        ? <QrConfirmation user={user} token={checkIn.token} request={request} locate={locate} onBusyChange={setConfirming} />
+        : <CheckInResult mark={checkIn.mark} />}
+    </Screen>}
+  </>
 }
 
 function TelegramApp({ webApp }: { webApp?: TelegramWebApp }) {

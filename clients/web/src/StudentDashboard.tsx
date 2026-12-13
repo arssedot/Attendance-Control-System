@@ -4,6 +4,7 @@ import {
   methodLabel, moscowDate, readPage, readSchedule, statusLabel, timeLabel,
 } from '@attendance/shared'
 import { Brand, ErrorNotice, messageOf } from './App'
+import { CheckInResult } from './CheckInResult'
 import { authorized } from './auth'
 import { currentPosition } from './geolocation'
 import { SettingsButton, usePreferences } from './Preferences'
@@ -11,7 +12,7 @@ import { lessonDay, ScheduleDates, scheduleDateLabel, schedulePath } from './Sch
 import { ScheduleDays } from './ScheduleDays'
 
 export function StudentDashboard({
-  user, onLogout, request = authorized, locate = currentPosition, onScan, screenError,
+  user, onLogout, request = authorized, locate = currentPosition, onScan, screenError, onGeoMark, active = true,
 }: {
   user: User
   onLogout: () => Promise<void>
@@ -19,6 +20,8 @@ export function StudentDashboard({
   locate?: typeof currentPosition
   onScan?: () => void
   screenError?: string
+  onGeoMark?: (mark: Mark) => void
+  active?: boolean
 }) {
   const { t, locale } = usePreferences()
   const [day, setDay] = useState(moscowDate)
@@ -36,28 +39,29 @@ export function StudentDashboard({
   const path = tab === 'schedule' ? schedulePath(day, weekly) : '/student/attendance'
 
   useEffect(() => {
-    let active = true
+    if (!active) return
+    let mounted = true
     setLoaded(false)
     setError('')
     setNotice(null)
     setSourceMessage('')
     const loading = tab === 'schedule'
-      ? readSchedule(request, path, () => active, setSourceMessage).then(rows => {
-        if (active) { setLessons(rows); setHasMore(rows.length === 50) }
+      ? readSchedule(request, path, () => mounted, setSourceMessage).then(rows => {
+        if (mounted) { setLessons(rows); setHasMore(rows.length === 50) }
       })
       : readPage<HistoryMark>(request, path).then(rows => {
-        if (active) { setMarks(rows); setHasMore(rows.length === 50) }
+        if (mounted) { setMarks(rows); setHasMore(rows.length === 50) }
       })
     void loading.catch(cause => {
-      if (active) {
+      if (mounted) {
         setError(messageOf(cause))
         setLessons([])
         setMarks([])
         setHasMore(false)
       }
-    }).finally(() => { if (active) setLoaded(true) })
-    return () => { active = false }
-  }, [request, path, tab, revision])
+    }).finally(() => { if (mounted) setLoaded(true) })
+    return () => { mounted = false }
+  }, [request, path, tab, revision, active])
 
   async function run(action: () => Promise<void>) {
     setPending(true)
@@ -84,7 +88,8 @@ export function StudentDashboard({
       method: 'POST', body: { schedule_id: lesson.id, ...point },
     })
     setLessons(rows => rows.map(item => item.id === lesson.id ? { ...item, marked: true } : item))
-    setNotice(mark)
+    if (onGeoMark) onGeoMark(mark)
+    else setNotice(mark)
   }
 
   const navigation = <nav aria-label={t('Кабинет студента')}>
@@ -123,9 +128,7 @@ export function StudentDashboard({
         </div>
         {onScan && dates}
         {(error || screenError) && <ErrorNotice message={error || screenError || ''} />}
-        {notice && <p className="check-in-result" role="status">
-          {t('Отметка сохранена в')} {timeLabel(notice.created_at)} · {t(statusLabel(notice.status))}
-        </p>}
+        {notice && <CheckInResult mark={notice} />}
         <section className="panel" aria-busy={!loaded || pending}>
           <div className="panel-heading">
             {tab === 'schedule' ? <div><h2>{t('Занятия')}</h2><p>{scheduleDateLabel(day, weekly, locale)} · {t('МСК')}

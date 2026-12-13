@@ -31,7 +31,7 @@ const english: Readonly<Record<string, string>> = {
   'Кабинет преподавателя': 'Teacher dashboard',
   'Кабинет студента': 'Student dashboard',
   'Расписание': 'Schedule',
-  'К расписанию': 'Back to schedule',
+  'Назад': 'Back',
   'Посещаемость': 'Attendance',
   'Журнал': 'Register',
   'История': 'History',
