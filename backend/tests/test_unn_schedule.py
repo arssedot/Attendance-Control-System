@@ -1,16 +1,16 @@
 import json
-from argparse import Namespace
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from urllib.error import URLError
 
 import psycopg
 import pytest
+from conftest import PASSWORD
 from psycopg.rows import dict_row
 from test_api import GEO, PREFIX, headers, login
 
 from attendance.config import MOSCOW
-from attendance.manage import DEMO_GROUP, seed_unn_demo
+from attendance.manage import DEMO_GROUP, seed_named_unn_demo, seed_unn_demo
 from attendance.unn_source import Lesson, SourceError, UnnSchedule, monday, parse_week
 from attendance.unn_sync import bind_group, bound_groups, building_key, import_requested_week, reconcile, sync
 from attendance.unn_weeks import claim_week
@@ -23,10 +23,10 @@ PROVIDER_WEEK = date(2026, 11, 16)
 def test_named_unn_demo_credentials_and_repeat_seed(client, seeded_database, monkeypatch):
     teacher_password = "fixture-teacher-password"
     student_password = "fixture-student-password"
-    args = Namespace(group=CODE, teacher_name="Преподаватель ННГУ", student_name="Студент ННГУ")
+    account_names = (CODE, "Преподаватель ННГУ", "Студент ННГУ")
     with psycopg.connect(seeded_database) as conn:
         bind_group(conn, OFFICIAL_ID, CODE, None)
-        seed_unn_demo(conn, "legacy-test-password", args)
+        seed_unn_demo(conn, "legacy-test-password", *account_names)
         original_ids = dict(conn.execute("SELECT login, id FROM users WHERE login LIKE '%-unn'").fetchall())
 
     for role, password in (("TEACHER", teacher_password), ("STUDENT", student_password)):
@@ -34,7 +34,7 @@ def test_named_unn_demo_credentials_and_repeat_seed(client, seeded_database, mon
         monkeypatch.setenv(f"UNN_DEMO_{role}_PASSWORD", password)
 
     with psycopg.connect(seeded_database) as conn:
-        seed_unn_demo(conn, "", args)
+        seed_unn_demo(conn, "", *account_names)
         named_ids = dict(conn.execute("SELECT login, id FROM users WHERE login LIKE 'named-%'").fetchall())
         assert named_ids == {f"named-{login_name.removesuffix('-unn')}": identifier for login_name, identifier in original_ids.items()}
         assert not conn.execute("SELECT 1 FROM users WHERE login LIKE '%-unn'").fetchone()
@@ -44,9 +44,32 @@ def test_named_unn_demo_credentials_and_repeat_seed(client, seeded_database, mon
     student = client.post(f"{PREFIX}/auth/login", json={"login": "named-student", "password": student_password})
     assert student.status_code == 200
     with psycopg.connect(seeded_database) as conn:
-        seed_unn_demo(conn, "", args)
+        seed_unn_demo(conn, "", *account_names)
     assert client.get(f"{PREFIX}/schedule", headers=headers(teacher.json())).status_code == 200
     assert client.get(f"{PREFIX}/schedule", headers=headers(student.json())).status_code == 200
+
+
+def test_default_seed_bootstraps_unn_cabinets_and_queues_schedule(client, seeded_database, monkeypatch):
+    for role in ("TEACHER", "STUDENT"):
+        for field in ("LOGIN", "PASSWORD"):
+            monkeypatch.delenv(f"UNN_DEMO_{role}_{field}", raising=False)
+    with psycopg.connect(seeded_database) as conn:
+        seed_named_unn_demo(conn, PASSWORD)
+
+    teacher, _ = login(client, "lebedevig")
+    student, _ = login(client, "borunovva")
+    assert teacher["user"]["display_name"] == "Лебедев Илья Геннадьевич"
+    assert student["user"]["display_name"] == "Борунов Владислав Алексеевич"
+    with psycopg.connect(seeded_database) as conn:
+        seed_named_unn_demo(conn, PASSWORD)
+        assert conn.execute("SELECT unn_id FROM users WHERE login = 'lebedevig'").fetchone() == (3912,)
+        group = conn.execute(
+            "SELECT g.unn_id, g.unn_code FROM users u JOIN groups g ON g.id = u.group_id WHERE u.login = 'borunovva'",
+        ).fetchone()
+        assert group == (281474976735128, "3823Б1ПР3")
+        assert conn.execute("SELECT count(*) FROM unn_weeks WHERE requested_at IS NOT NULL").fetchone() == (4,)
+    for account in (teacher, student):
+        assert client.get(f"{PREFIX}/schedule", headers=headers(account)).status_code == 200
 
 
 def test_university_teacher_catalog_excludes_vacancy(monkeypatch):
