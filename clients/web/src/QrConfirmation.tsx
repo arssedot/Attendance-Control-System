@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
-import { statusLabel, timeLabel, type AuthorizedRequest, type Mark, type QrPreview, type User } from '@attendance/shared'
+import { timeLabel, type AuthorizedRequest, type Mark, type QrPreview, type User } from '@attendance/shared'
 import { ErrorNotice, messageOf } from './App'
+import { CheckInResult } from './CheckInResult'
 import { currentPosition } from './geolocation'
 import { usePreferences } from './Preferences'
 
-export function QrConfirmation({ user, token, request, locate = currentPosition, actionLabel, onAction, actionBusy = false }: {
+export function QrConfirmation({ user, token, request, locate = currentPosition, actionLabel, onAction, actionBusy = false,
+  onBusyChange,
+}: {
   user: User
   token: string
   request: AuthorizedRequest
   locate?: typeof currentPosition
-  actionLabel: string
-  onAction: () => void
+  actionLabel?: string
+  onAction?: () => void
   actionBusy?: boolean
+  onBusyChange?: (busy: boolean) => void
 }) {
   const { t } = usePreferences()
   const [preview, setPreview] = useState<QrPreview | null>(null)
@@ -37,6 +41,7 @@ export function QrConfirmation({ user, token, request, locate = currentPosition,
     if (!preview || submitting.current) return
     submitting.current = true
     setBusy(true)
+    onBusyChange?.(true)
     setError('')
     try {
       const point = await locate(preview.max_accuracy_m)
@@ -46,21 +51,20 @@ export function QrConfirmation({ user, token, request, locate = currentPosition,
     } finally {
       submitting.current = false
       setBusy(false)
+      onBusyChange?.(false)
     }
   }
 
   return <>
     <div className="check-in-identity"><strong>{user.display_name}</strong>
-      <button className="location-link" disabled={busy || actionBusy} onClick={onAction}>{actionLabel}</button>
+      {onAction && <button className="location-link" disabled={busy || actionBusy} onClick={onAction}>{actionLabel}</button>}
     </div>
     {preview && <div className="check-in-lesson">
       <h2>{t(preview.subject, preview.subject_en)}</h2>
       <span>{timeLabel(preview.starts_at)} · {t(preview.building_name, preview.building_name_en)}
         {preview.room === '—' ? '' : ` · ${t('ауд.')} ${t(preview.room, preview.room_en)}`}</span>
     </div>}
-    {mark ? <div className="check-in-result" role="status">
-      {t('Отметка сохранена в')} {timeLabel(mark.created_at)} · {t(statusLabel(mark.status))}
-    </div>
+    {mark ? <CheckInResult mark={mark} />
       : preview ? <>
         <p className="muted">{t('Для подтверждения разрешите геолокацию. Сервер проверит, что телефон находится в геозоне корпуса.')}</p>
         <button className="button primary" disabled={busy || actionBusy} onClick={() => void confirm()}>

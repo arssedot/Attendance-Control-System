@@ -40,6 +40,11 @@
   gap: 12px;
   margin-block-end: 16px;
 }
+.telegram-screen-brand { display: flex; align-items: center; gap: 10px; }
+.telegram-back.icon-button {
+  inline-size: 44px; block-size: 44px; flex: none;
+  color: var(--accent); background: var(--accent-soft); font-size: 1.4rem; line-height: 1;
+}
 .telegram-screen .login-card {
   inline-size: 100%;
   padding: clamp(20px, 6vw, 28px);

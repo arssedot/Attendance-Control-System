@@ -122,6 +122,8 @@ test('6.5.25 Mini App использует координаты браузера
   await lesson.getByRole('button', { name: 'Отметиться по геолокации' }).click()
   const expectedPoint = { latitude: location.latitude, longitude: location.longitude, horizontal_accuracy: 8 }
   expect((await geoRequest).postDataJSON()).toEqual({ schedule_id: session.schedule_id, ...expectedPoint })
+  await expect(page.getByRole('status')).toContainText('Отметка сохранена')
+  await page.getByRole('button', { name: 'Назад', exact: true }).click()
   await expect(lesson.getByText('Отметка сохранена')).toBeVisible()
 
   const rosterPath = `${api}/sessions/${session.id}/attendance`
