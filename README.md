@@ -67,9 +67,10 @@ Attendance синхронизирует текущую и следующую н�
 
 ## Материалы проекта
 
-- [1. Концепция проекта](docs/1_Концепция%20проекта.docx)
-- [2. Структура проекта](docs/2_Структура%20проекта.docx)
-- [3. Функциональная спецификация](docs/3_Функциональная%20спецификация.docx)
+- [1. Концепция проекта](https://docs.google.com/document/d/1BCRCEThz1zthLZ6Jro-yNDj_wsapyF8k/edit?usp=sharing)
+- [2. Структура проекта](https://docs.google.com/document/d/1XnBCDF2lXNEDu0II2pl1tZWEF5ogIrS_/edit?usp=sharing)
+- [3. Функциональная спецификация](https://docs.google.com/document/d/1Qhkz_CQ39U_RSXvr6Zfhr9BD6YQaRzwhOtZYdYmbxqA/edit?usp=sharing)
+- [4. Спецификации и сценарии тестов](https://docs.google.com/document/d/1pgzb6sUvR5LP_AZ0abbfcqxG1Y7maxT2/edit?usp=sharing)
 - [Архитектура и модель данных](docs/architecture.md)
 - [Контракт REST API](docs/api.md)
 - [Исходники диаграмм UML](docs/attendance.puml)
