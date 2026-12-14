@@ -48,4 +48,4 @@ erDiagram
   USERS ||--o| TELEGRAM_ACCOUNTS : привязывает
 ```
 
-Фоновый импорт использует таблицу `unn_weeks` с ключом `(kind, unn_id, week)`. Диаграмма логических классов приведена в [функциональной спецификации](3_Функциональная%20спецификация.docx), её исходник находится в [attendance.puml](attendance.puml).
+Фоновый импорт использует таблицу `unn_weeks` с ключом `(kind, unn_id, week)`. Диаграмма логических классов приведена в [функциональной спецификации](https://docs.google.com/document/d/1Qhkz_CQ39U_RSXvr6Zfhr9BD6YQaRzwhOtZYdYmbxqA/edit?usp=sharing). Диаграммы PlantUML находятся в [attendance.puml](attendance.puml).
